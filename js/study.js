@@ -82,7 +82,7 @@ export async function generateCards({ llm, text, topic, count, onProgress, shoul
 
 // ---------- UI ----------
 export function initStudy(ctx) {
-  const { db, uid, llm, ensureModel, getDocs, esc, voice, onQuiz, onReview } = ctx;
+  const { db, uid, llm, ensureModel, getDocs, esc, voice, onQuiz, onReview, canPack = () => true, packGate = () => {} } = ctx;
   const $ = (id) => document.getElementById(id);
   let cards = [], queue = [], current = null, stop = false, generating = false;
 
@@ -101,7 +101,7 @@ export function initStudy(ctx) {
     $("stReview").textContent = d.length ? `Review ${d.length} due card${d.length > 1 ? "s" : ""}` : "Nothing due right now";
     $("stDecks").innerHTML = decks().map((k) => `<li><span>${esc(k.name)}<small>${k.total} card${k.total === 1 ? "" : "s"} · ${k.due} due</small></span><button class="mini" data-deck-review="${esc(k.name)}" ${k.due ? "" : "disabled"}>Review</button><button class="mini" data-deck-quiz="${esc(k.name)}">Quiz</button><button class="del" data-deck-del="${esc(k.name)}" aria-label="Delete deck"><svg><use href="#i-x"/></svg></button></li>`).join("") || `<li><span class="hint">No flashcards yet. Make some above.</span></li>`;
     const have = new Set(cards.map((c) => c.deck));
-    $("stPacks").innerHTML = PACKS.map((p) => `<li><span>${esc(p.name)}<small>${p.cards.length} cards</small></span>${have.has(p.name) ? `<button class="mini" disabled>Added</button>` : `<button class="mini" data-pack="${esc(p.id)}">Add</button>`}</li>`).join("");
+    $("stPacks").innerHTML = PACKS.map((p) => `<li><span>${esc(p.name)}<small>${p.cards.length} cards</small></span>${have.has(p.name) ? `<button class="mini" disabled>Added</button>` : canPack(p) ? `<button class="mini" data-pack="${esc(p.id)}">Add</button>` : `<button class="mini prem" data-packlock="${esc(p.id)}">Premium</button>`}</li>`).join("");
     const docs = getDocs();
     const cur = $("stSource").value;
     $("stSource").innerHTML = `<option value="topic">A topic</option><option value="paste">Text I paste</option>` + docs.map((x) => `<option value="doc:${esc(x.id)}">File: ${esc(x.name)}</option>`).join("");
@@ -189,6 +189,7 @@ export function initStudy(ctx) {
   $("stSpeak").addEventListener("click", () => { voice.unlock(); voice.speak($("stA").hidden ? $("stQ").textContent : $("stQ").textContent + ". " + $("stA").textContent); });
   $("stExit").addEventListener("click", showHome);
   $("stPacks").addEventListener("click", async (e) => {
+    if (e.target.closest("[data-packlock]")) { packGate(); return; }
     const b = e.target.closest("[data-pack]"); if (!b) return;
     const p = PACKS.find((x) => x.id === b.dataset.pack); if (!p) return;
     b.disabled = true; b.textContent = "Adding…";
@@ -217,5 +218,6 @@ export function initStudy(ctx) {
     if (!$("stGrades").hidden && ["1", "2", "3", "4"].includes(e.key)) grade(+e.key - 1);
   });
 
+  document.addEventListener("premium-change", () => { if (!$("study").hidden) render(); });
   return { open, load, dueCount: () => due().length, all: () => cards, randomCard: () => cards[Math.floor(Math.random() * cards.length)] };
 }

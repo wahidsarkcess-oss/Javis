@@ -1,7 +1,8 @@
 {
-  "name": "Jarvis",
-  "short_name": "Jarvis",
-  "description": "A private AI assistant that runs entirely on your iPhone.",
+  "id": "./",
+  "name": "NurseHub AI",
+  "short_name": "NurseHub AI",
+  "description": "A private AI study partner and assistant that runs entirely on your phone.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

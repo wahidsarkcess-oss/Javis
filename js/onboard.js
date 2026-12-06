@@ -1,4 +1,5 @@
 // First-run setup: name, a brain that suits the phone, Home Screen tip.
+import { CONFIG } from "./config.js";
 const CHOICES = [
   { base: "Qwen2.5-0.5B-Instruct", title: "Fast", sub: "Older iPhones (11–13), quickest replies", size: "about 0.4 GB download" },
   { base: "Llama-3.2-1B-Instruct", title: "Balanced", sub: "Most iPhones. Recommended.", size: "about 0.9 GB download", rec: true },
@@ -15,8 +16,8 @@ export function runOnboarding(ctx) {
   function render() {
     if (step === 0) {
       el.innerHTML = `<div class="ob">${dots()}<div class="orb ob-orb"><svg viewBox="0 0 200 200">${orbSVG}</svg></div>
-        <h2>Meet your private AI.</h2>
-        <p>It lives on your iPhone. Your chats, notes and files never leave it, and it works without internet.</p>
+        <h2>Welcome to ${esc(CONFIG.APP_NAME)}.</h2>
+        <p>Your private AI study partner. It lives on your phone. Your chats, notes and files never leave it, and it works without internet.</p>
         <ul class="ob-list"><li>Study with flashcards, mock exams and drug calculations</li><li>Read your notes from PDFs and photos</li><li>Talk hands-free, get a daily briefing, set reminders</li></ul>
         <button class="btn pri wide" id="obNext">Get started</button></div>`;
     } else if (step === 1) {
@@ -24,7 +25,7 @@ export function runOnboarding(ctx) {
         <label class="f" for="obName">Your first name</label><input class="field" id="obName" autocomplete="given-name" value="${esc(S.user || "")}">
         <label class="f" for="obRole">What do you do?</label>
         <select class="field" id="obRole"><option>Nursing or midwifery student</option><option>Other health student</option><option>Nurse or health worker</option><option>Other student</option><option>Something else</option></select>
-        <label class="f" for="obAsst">Name your assistant</label><input class="field" id="obAsst" value="${esc(S.name || "Jarvis")}" maxlength="24">
+        <label class="f" for="obAsst">Name your assistant</label><input class="field" id="obAsst" value="${esc(S.name || CONFIG.ASSISTANT_DEFAULT)}" maxlength="24">
         <button class="btn pri wide" id="obNext">Continue</button></div>`;
     } else if (step === 2) {
       const avail = llm.available;
@@ -36,15 +37,15 @@ export function runOnboarding(ctx) {
         <div class="bar"><i id="obBar"></i></div><p class="hint" id="obProg"></p>
         <button class="btn pri wide" id="obDl">Download &amp; continue</button>
         <button class="btn wide ghost" id="obSkip">Later</button>`
-        : `<p class="warn">This browser can't run on-device AI. Open Jarvis in <b>Safari on iOS 26 or newer</b>. You can still look around.</p><button class="btn pri wide" id="obSkip">Continue</button>`}
+        : `<p class="warn">This browser can't run on-device AI. Open the app in <b>Safari on iOS 26 or newer</b>. You can still look around.</p><button class="btn pri wide" id="obSkip">Continue</button>`}
         </div>`;
     } else {
       el.innerHTML = `<div class="ob">${dots()}<h2>${isStandalone() ? "You're all set" : "One last step"}</h2>
         ${isStandalone() ? `<p>Open Settings → Voice &amp; calls any time to set up the morning briefing call and random check-ins.</p>`
-        : `<p>For the full experience (offline use, notifications, more storage), add Jarvis to your Home Screen:</p>
-        <ol class="ob-list num"><li>Tap the <b>Share</b> button in Safari</li><li>Choose <b>Add to Home Screen</b></li><li>Open Jarvis from the new icon</li></ol>
+        : `<p>For the full experience (offline use, notifications, more storage), add it to your Home Screen:</p>
+        <ol class="ob-list num"><li>Tap the <b>Share</b> button in Safari</li><li>Choose <b>Add to Home Screen</b></li><li>Open it from the new icon</li></ol>
         <p class="hint">The Home Screen app keeps its own storage, so if you downloaded the brain here in Safari, it may download again there.</p>`}
-        <button class="btn pri wide" id="obNext">Start using ${esc(S.name || "Jarvis")}</button></div>`;
+        <button class="btn pri wide" id="obNext">Start using ${esc(S.name || CONFIG.ASSISTANT_DEFAULT)}</button></div>`;
     }
     bind();
   }
@@ -53,7 +54,7 @@ export function runOnboarding(ctx) {
     if (next) next.onclick = async () => {
       if (step === 1) {
         S.user = document.getElementById("obName").value.trim();
-        S.name = document.getElementById("obAsst").value.trim() || "Jarvis";
+        S.name = document.getElementById("obAsst").value.trim() || CONFIG.ASSISTANT_DEFAULT;
         const role = document.getElementById("obRole").value;
         if (!S.about) S.about = (S.user ? `My name is ${S.user}. ` : "") + `I'm a ${role.toLowerCase().replace(/^other health student$/, "health student")}.`.replace("I'm a something else.", "");
         saveS();

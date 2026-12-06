@@ -15,12 +15,12 @@ export async function exportAll(db) {
 export async function saveBackup(db) {
   const data = await exportAll(db);
   const d = new Date();
-  const name = `jarvis-backup-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}.json`;
+  const name = `nursehub-ai-backup-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}.json`;
   const file = new File([JSON.stringify(data)], name, { type: "application/json" });
   const counts = Object.fromEntries(Object.entries(data.stores).map(([k, v]) => [k, v.length]));
   // On iPhone, the share sheet lets you "Save to Files", AirDrop or send it.
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: "Jarvis backup" }); return { ok: true, counts, how: "share" }; }
+    try { await navigator.share({ files: [file], title: "NurseHub AI backup" }); return { ok: true, counts, how: "share" }; }
     catch (e) { if (e.name === "AbortError") return { ok: false, cancelled: true }; }
   }
   const url = URL.createObjectURL(file);
@@ -32,7 +32,7 @@ export async function saveBackup(db) {
 
 export async function readBackup(file) {
   const data = JSON.parse(await file.text());
-  if (data.app !== "jarvis" || !data.stores) throw new Error("This isn't a Jarvis backup file.");
+  if (data.app !== "jarvis" || !data.stores) throw new Error("This isn't a backup file from this app.");
   return data;
 }
 

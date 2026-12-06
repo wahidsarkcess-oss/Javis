@@ -16,16 +16,20 @@ import { saveBackup, readBackup, restore } from "./backup.js";
 import { runOnboarding } from "./onboard.js";
 import { initLock, makePin, biometricAvailable, registerBiometric } from "./lock.js";
 import { initWriting } from "./writing.js";
+import { CONFIG, WHATS_NEW } from "./config.js";
+import { initPremium } from "./premium.js";
+const BRAND = CONFIG.APP_NAME, ASST = CONFIG.ASSISTANT_DEFAULT;
+setTimeout(() => document.getElementById("splash")?.classList.add("out"), 6000); // never get stuck on the splash
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const X = '<svg><use href="#i-x"/></svg>';
 
 // ---------------- state ----------------
-const S = { name: "Jarvis", about: "", speak: false, voice: "", rate: 1.02, model: "", web: false, tavily: "", useFiles: true, lang: "English", user: "", theme: "auto", accent: "#4c8dff", lock: { on: false, after: 60 } };
+const S = { name: CONFIG.ASSISTANT_DEFAULT, about: "", speak: false, voice: "", rate: 1.02, model: "", web: false, tavily: "", useFiles: true, lang: "English", user: "", theme: "auto", accent: "#4c8dff", lock: { on: false, after: 60 } };
 const ACCENTS = [["#4c8dff", "Blue"], ["#0fb5a6", "Teal"], ["#7c5cff", "Violet"], ["#f0506e", "Rose"], ["#f2a20c", "Amber"], ["#6b7a90", "Slate"]];
 let chats = [], chat = null, docs = [], memories = [], notes = [], timers = [];
-let busy = false, webNext = false, pushInfo = null, study = null, exam = null, calc = null, pendingRestore = null, lockUI = null, writing = null;
+let busy = false, webNext = false, pushInfo = null, study = null, exam = null, calc = null, pendingRestore = null, lockUI = null, writing = null, premium = null;
 const stats = createStats(db);
 const LANG = { English: "en", French: "fr", Twi: "en", Hausa: "en", Ewe: "en" };
 const saveS = () => db.setKV("settings", S);
@@ -48,7 +52,7 @@ function md(src) {
 // ---------------- status ----------------
 function setStatus(text, state) { $("statusText").textContent = text; $("dot").className = "dot" + (state ? " " + state : ""); }
 function applyName() {
-  const n = S.name.trim() || "Jarvis";
+  const n = S.name.trim() || ASST;
   $("title").textContent = n; $("callName").textContent = n; document.title = n;
   $("input").placeholder = "Message " + n;
 }
@@ -98,7 +102,7 @@ function cardHTML(m, i) {
   }
   if (c.kind === "reminder") {
     const when = c.when ? localInput(new Date(c.when)) : localInput(new Date(Date.now() + 36e5));
-    return `<div class="card" data-rem="${i}"><input class="field rtitle" value="${esc(c.title)}" aria-label="Reminder"><input class="field rwhen" type="datetime-local" value="${when}" aria-label="When"><div class="row"><a class="btn pri" href="#" data-ics="${i}">Add to iPhone Calendar</a></div><p class="hint">Calendar alerts work even when Jarvis is closed.</p></div>`;
+    return `<div class="card" data-rem="${i}"><input class="field rtitle" value="${esc(c.title)}" aria-label="Reminder"><input class="field rwhen" type="datetime-local" value="${when}" aria-label="When"><div class="row"><a class="btn pri" href="#" data-ics="${i}">Add to iPhone Calendar</a></div><p class="hint">Calendar alerts work even when the app is closed.</p></div>`;
   }
   if (c.kind === "ocr") {
     return `<div class="ocr" data-ocrbox="${i}">${esc(c.text)}</div><div class="row"><button class="mini" data-ocr="read" data-i="${i}">Read aloud</button><button class="mini" data-ocr="explain" data-i="${i}">Explain</button><button class="mini" data-ocr="cards" data-i="${i}">Make flashcards</button><button class="mini" data-ocr="save" data-i="${i}">Save to my files</button><button class="mini" data-ocr="more" data-i="${i}">Show all</button></div>`;
@@ -131,7 +135,7 @@ async function botSay(content, extra = {}) {
 function systemPrompt({ sourcesText = "", sourceKind = "", voiceMode = false } = {}) {
   const now = new Date();
   const when = now.toLocaleString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" });
-  const n = S.name.trim() || "Jarvis";
+  const n = S.name.trim() || ASST;
   let p = `You are ${n}, a capable, warm personal assistant running privately on the user's iPhone. It is ${when}.`;
   p += voiceMode ? " You are on a live voice call: reply in one to three short, natural spoken sentences. No lists, headings, emojis or Markdown." : " Be clear and concise; use short paragraphs or bullet lists and simple Markdown when helpful.";
   p += " If you don't know something, say so instead of guessing.";
@@ -184,9 +188,9 @@ async function initModels() {
   if (!r.ok) {
     if (r.reason === "gpu") {
       $("gpuWarn").innerHTML = `<div class="warn"><b>This browser can't run the AI.</b><p class="hint">Use Safari on iOS 26 or newer (Settings → General → Software Update). Other iPhone browsers, like Chrome, don't support it.</p></div>`;
-      $("helloSub").textContent = "This browser can't run on-device AI. Open Jarvis in Safari on iOS 26 or newer.";
+      $("helloSub").textContent = `This browser can't run on-device AI. Open ${BRAND} in Safari on iOS 26 or newer.`;
       setStatus("Not supported", "");
-    } else { $("models").innerHTML = `<p class="hint">Couldn't load the AI library. Connect to the internet once and reopen Jarvis.</p>`; setStatus("Offline", ""); }
+    } else { $("models").innerHTML = `<p class="hint">Couldn't load the AI library. Connect to the internet once and reopen the app.</p>`; setStatus("Offline", ""); }
     $("models").innerHTML = r.reason === "gpu" ? "" : $("models").innerHTML;
     $("loadBtn").disabled = true;
     return;
@@ -249,7 +253,7 @@ async function handleTool(it, text) {
   if (it.type === "calc") return botSay(`${it.expr} = **${it.value.toLocaleString(undefined, { maximumFractionDigits: 10 })}**`);
   if (it.type === "timer") {
     const t = addTimer(it.seconds, it.label);
-    return botSay(`Timer set for **${fmtLong(it.seconds)}**. Keep Jarvis open so I can alert you; for anything important, use a reminder instead.`, { card: { kind: "timer", id: t.id, label: fmtLong(it.seconds) } });
+    return botSay(`Timer set for **${fmtLong(it.seconds)}**. Keep the app open so I can alert you; for anything important, use a reminder instead.`, { card: { kind: "timer", id: t.id, label: fmtLong(it.seconds) } });
   }
   if (it.type === "reminder") {
     const whenTxt = it.when ? it.when.toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" }) : "";
@@ -269,7 +273,7 @@ function nextReminder() {
 async function openToday() {
   closeAll();
   const exams = (await db.getKV("exams", [])) || [];
-  $("todayBody").innerHTML = renderToday({ esc, name: S.user, assistant: S.name.trim() || "Jarvis", stats, cards: study.all(), reminder: nextReminder(), lastExam: exams[0] });
+  $("todayBody").innerHTML = renderToday({ esc, name: S.user, assistant: S.name.trim() || ASST, stats, cards: study.all(), reminder: nextReminder(), lastExam: exams[0] });
   $("today").hidden = false;
   db.setKV("todaySeen", dayKey());
 }
@@ -277,12 +281,12 @@ async function openToday() {
 // ---------------- briefing ----------------
 async function briefing({ spoken = false, onText } = {}) {
   const data = collectBriefing({ chats, notes, memories, study });
-  const prompt = briefingPrompt(data, S.name.trim() || "Jarvis", spoken);
+  const prompt = briefingPrompt(data, S.name.trim() || ASST, spoken);
   const sys = systemPrompt({ voiceMode: spoken });
   return llm.chat([{ role: "system", content: sys }, { role: "user", content: prompt }], onText, { maxTokens: spoken ? 260 : 400, temperature: 0.6 });
 }
 async function briefingInChat() {
-  if (busy) return;
+  if (busy || !premium.require("briefing")) return;
   if (!chat) await newChat();
   chat.msgs.push({ role: "user", content: "Daily briefing", ts: Date.now() });
   await saveChat(); renderChat();
@@ -512,7 +516,7 @@ async function loop() {
     try { heard = await voice.listen({ onPartial: (t) => ($("callCap").textContent = t) }); }
     catch (e) {
       $("callType").hidden = false; $("callStatus").textContent = "Mic unavailable, type instead";
-      $("callCap").textContent = e.message === "not-allowed" ? "Allow microphone and speech recognition for Jarvis in iPhone Settings." : "Voice input isn't available here.";
+      $("callCap").textContent = e.message === "not-allowed" ? `Allow microphone and speech recognition for ${BRAND} in iPhone Settings.` : "Voice input isn't available here.";
       setCallState(""); return;
     }
     if (!call.on) break;
@@ -646,7 +650,7 @@ function bind() {
 
   // look & lock
   $("themeSeg").addEventListener("click", (e) => { const b = e.target.closest("[data-theme]"); if (b) { S.theme = b.dataset.theme; saveS(); applyLook(); } });
-  $("swatches").addEventListener("click", (e) => { const b = e.target.closest("[data-acc]"); if (b) { S.accent = b.dataset.acc; saveS(); applyLook(); } });
+  $("swatches").addEventListener("click", (e) => { const b = e.target.closest("[data-acc]"); if (!b) return; if (b.dataset.acc !== ACCENTS[0][0] && !premium.require("accent")) return; S.accent = b.dataset.acc; saveS(); applyLook(); });
   $("lockIn").addEventListener("change", () => {
     if ($("lockIn").checked) { $("pinForm").hidden = false; $("pin1").focus(); }
     else { S.lock = { on: false, after: S.lock.after ?? 60 }; saveS(); showLockOpts(); $("lockMsg").textContent = "App lock is off."; }
@@ -660,12 +664,12 @@ function bind() {
     const p = await makePin(a);
     S.lock = { ...S.lock, on: true, salt: p.salt, hash: p.hash, len: a.length, after: S.lock.after ?? 60 };
     saveS(); $("pin1").value = $("pin2").value = ""; $("pinForm").hidden = true; showLockOpts();
-    $("lockMsg").textContent = "Passcode saved. Jarvis will ask for it when you come back.";
+    $("lockMsg").textContent = "Passcode saved. You'll be asked for it when you come back.";
   });
   $("changePin").addEventListener("click", () => { $("pinForm").hidden = false; $("pin1").focus(); });
   $("bioBtn").addEventListener("click", async () => {
     if (S.lock.bio) { S.lock = { ...S.lock, bio: null }; saveS(); showLockOpts(); $("lockMsg").textContent = "Face ID unlock turned off."; return; }
-    try { const id = await registerBiometric(S.name || "Jarvis"); S.lock = { ...S.lock, bio: id }; saveS(); showLockOpts(); $("lockMsg").textContent = "Face ID unlock is on."; }
+    try { const id = await registerBiometric(S.name || ASST); S.lock = { ...S.lock, bio: id }; saveS(); showLockOpts(); $("lockMsg").textContent = "Face ID unlock is on."; }
     catch (err) { $("lockMsg").textContent = "Couldn't set up Face ID here: " + (err.message || err); }
   });
   $("lockAfter").addEventListener("change", () => { S.lock = { ...S.lock, after: +$("lockAfter").value }; saveS(); });
@@ -765,7 +769,8 @@ function bind() {
 
   $("enableCalls").addEventListener("click", async () => {
     $("callMsg").textContent = "";
-    if (!isStandalone()) { $("callMsg").textContent = "Open Jarvis from its Home Screen icon first (Share → Add to Home Screen), then tap this again."; return; }
+    if (!premium.require("calls")) return;
+    if (!isStandalone()) { $("callMsg").textContent = "Open the app from its Home Screen icon first (Share → Add to Home Screen), then tap this again."; return; }
     try {
       const r = await enableCalls(pushInfo && pushInfo.keys);
       pushInfo = r; await db.setKV("push", r); showPush();
@@ -808,7 +813,7 @@ function bind() {
       try {
         const t = await voice.listen({ onPartial: (p) => { $("input").value = (before ? before + " " : "") + p; grow(); } });
         if (t) { const v = (before ? before + " " : "") + t; $("input").value = ""; grow(); send(v); }
-      } catch { noteInChat("Voice input isn't available. Allow the microphone and speech recognition for Jarvis in iPhone Settings, or use the keyboard's mic."); }
+      } catch { noteInChat(`Voice input isn't available. Allow the microphone and speech recognition for ${BRAND} in iPhone Settings, or use the keyboard's mic.`); }
       document.body.classList.remove("dictating");
     });
   } else $("micHint").textContent = "Voice input isn't available in this browser. Use the mic on your iPhone keyboard. Spoken replies still work.";
@@ -822,6 +827,11 @@ function applyLang() {
   $("langHint").textContent = basic
     ? `${S.lang} support is basic: small phone models know little ${S.lang}, so expect mistakes and some English. iPhone has no ${S.lang} voice, so spoken replies use an English voice, and voice input understands English only.`
     : S.lang === "French" ? "Replies, voice and voice input will use French. Install a French voice in iPhone Settings → Accessibility → Spoken Content → Voices for the best sound." : "";
+}
+function showWhatsNew() {
+  $("whatsnew").hidden = false;
+  $("wnBody").innerHTML = `<div class="up-badge">Version ${esc(CONFIG.VERSION)}</div><h2>What's new in ${esc(BRAND)}</h2><ul class="wn-list">${WHATS_NEW.map((w) => `<li>${esc(w)}</li>`).join("")}</ul><button class="btn pri wide" id="wnOk">Got it</button>`;
+  $("wnOk").onclick = () => { $("whatsnew").hidden = true; openToday(); };
 }
 function applyLook() {
   const r = document.documentElement;
@@ -872,7 +882,7 @@ function handleURL(href = location.href) {
 async function start() {
   Object.assign(S, await db.getKV("settings", {}));
   S.lock = Object.assign({ on: false, after: 60 }, S.lock || {});
-  lockUI = initLock({ getLock: () => S.lock, appName: () => esc(S.name.trim() || "Jarvis"), onWipe: wipeAll });
+  lockUI = initLock({ getLock: () => S.lock, appName: () => esc(S.name.trim() || ASST), onWipe: wipeAll });
   if (S.lock.on) lockUI.lock();
   // Bring over chats from the first version of Jarvis.
   try {
@@ -901,13 +911,16 @@ async function start() {
   document.querySelector(".call .orb svg").innerHTML = document.querySelector(".empty .orb svg").innerHTML.replace(/\bg1\b/g, "cg1").replace(/\bg2\b/g, "cg2");
   applyName(); renderChat(); renderChatList(); renderDocs(); renderMemories(); renderNotes(); renderPills(); renderTimers(); showPush();
   if (voice.canSpeak) { fillVoices(); speechSynthesis.addEventListener?.("voiceschanged", fillVoices); }
-  if (!pushSupported()) $("callMsg").textContent = "Notifications need Jarvis opened from the Home Screen icon on iOS 16.4 or newer.";
+  if (!pushSupported()) $("callMsg").textContent = "Notifications need the app opened from its Home Screen icon (iOS 16.4 or newer).";
   await stats.load();
-  study = initStudy({ db, uid, llm, ensureModel: () => ensureModel((s) => setStatus(s, "busy")), getDocs: () => docs, esc, voice, onQuiz: (t) => send(t), onReview: () => stats.bump("reviews") });
+  premium = initPremium({ db, esc });
+  await premium.load();
+  study = initStudy({ db, uid, llm, ensureModel: () => ensureModel((s) => setStatus(s, "busy")), getDocs: () => docs, esc, voice, onQuiz: (t) => send(t), onReview: () => stats.bump("reviews"), canPack: (p) => p.free || premium.on, packGate: () => premium.show("packs") });
   await study.load();
-  exam = initExam({ db, esc, getCards: () => study.all(), onFinish: () => { stats.bump("exams"); study.load(); } });
-  calc = initCalc({ esc, onPractice: () => stats.bump("calc") });
-  writing = initWriting({
+  const examRaw = initExam({ db, esc, getCards: () => study.all(), onFinish: () => { stats.bump("exams"); study.load(); } });
+  exam = { open: (d) => { if (premium.require("exam")) examRaw.open(d); } };
+  calc = initCalc({ esc, onPractice: () => stats.bump("calc"), canPractice: () => premium.on, gate: () => premium.show("calcPractice") });
+  const writingRaw = initWriting({
     esc, md, llm, ensureModel: () => ensureModel((s) => setStatus(s, "busy")), system: () => systemPrompt(),
     toChat: async (name, prompt, text) => {
       await newChat(); chat.title = "Writing: " + name;
@@ -915,13 +928,18 @@ async function start() {
       await saveChat(); db.setKV("current", chat.id); renderChat();
     },
   });
+  writing = { open: (id) => { if (premium.require("writing")) writingRaw.open(id); } };
   bind(); applyLang(); applyLook(); showLockOpts();
   matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", applyLook);
   setInterval(tick, 1000);
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {});
   handleURL();
+  const sp = $("splash"); sp.classList.add("out"); setTimeout(() => sp.remove(), 400);
   initModels().then(async () => {
+    const seenVer = await db.getKV("version", "");
+    db.setKV("version", CONFIG.VERSION);
     if (!(await db.getKV("onboarded", false))) startOnboarding();
+    else if (seenVer !== CONFIG.VERSION) showWhatsNew();
     else if ((await db.getKV("todaySeen", "")) !== dayKey() && !new URL(location.href).searchParams.get("call") && $("call").hidden) openToday();
   });
 }

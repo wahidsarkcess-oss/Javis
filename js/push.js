@@ -19,9 +19,9 @@ async function makeKeys() {
 
 // Must be called from a tap.
 export async function enableCalls(existingKeys) {
-  if (!pushSupported()) throw new Error("This iPhone or browser doesn't support notifications here. Open Jarvis from the Home Screen icon (iOS 16.4+).");
+  if (!pushSupported()) throw new Error("This iPhone or browser doesn't support notifications here. Open the app from its Home Screen icon (iOS 16.4+).");
   const perm = await Notification.requestPermission();
-  if (perm !== "granted") throw new Error("Notifications were not allowed. You can turn them on in Settings → Notifications → Jarvis.");
+  if (perm !== "granted") throw new Error("Notifications were not allowed. You can turn them on in Settings → Notifications and find the app.");
   const keys = existingKeys && existingKeys.publicKey ? existingKeys : await makeKeys();
   const reg = await navigator.serviceWorker.ready;
   let sub = await reg.pushManager.getSubscription();

@@ -1,6 +1,6 @@
 // Keeps the app available offline and receives "Jarvis is calling" notifications.
 // AI model files are cached separately by WebLLM and pass straight through.
-const SHELL = "jarvis-shell-v5";
+const SHELL = "jarvis-shell-v6";
 const FILES = [
   "./", "./index.html", "./app.css", "./worker.js", "./manifest.webmanifest",
   "./icon-192.png", "./icon-512.png", "./apple-touch-icon.png",
@@ -8,6 +8,7 @@ const FILES = [
   "./js/study.js", "./js/ocr.js", "./js/briefing.js",
   "./js/stats.js", "./js/today.js", "./js/exam.js", "./js/drugcalc.js", "./js/backup.js", "./js/onboard.js",
   "./js/packs.js", "./js/lock.js", "./js/writing.js",
+  "./js/config.js", "./js/premium.js",
 ];
 
 self.addEventListener("install", (e) => {

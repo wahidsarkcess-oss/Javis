@@ -54,7 +54,7 @@ export function initLock({ getLock, appName, onWipe }) {
       <div class="lk-pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((d) => `<button data-d="${d}">${d}</button>`).join("")}
         ${L.bio ? `<button data-bio aria-label="Unlock with Face ID" class="lk-alt"><svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M9 9v1.5M15 9v1.5M12 9v4h-1M9.5 16a4 4 0 0 0 5 0"/></g></svg></button>` : `<span></span>`}
         <button data-d="0">0</button><button data-del aria-label="Delete" class="lk-alt">⌫</button></div>
-      ${fails >= 5 ? `<button class="mini lk-forgot" id="lkWipe">Forgot passcode? Erase Jarvis data</button>` : ""}
+      ${fails >= 5 ? `<button class="mini lk-forgot" id="lkWipe">Forgot passcode? Erase app data</button>` : ""}
     </div>`;
   }
   async function tryPin() {

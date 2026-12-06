@@ -102,7 +102,7 @@ export const check = (q, input) => {
 };
 
 // ---------- UI ----------
-export function initCalc({ esc, onPractice }) {
+export function initCalc({ esc, onPractice, canPractice = () => true, gate = () => {} }) {
   const $ = (id) => document.getElementById(id);
   let mode = "practice", topic = "all", q = null, answered = false, score = { ok: 0, n: 0 }, calcId = "dose";
 
@@ -110,8 +110,16 @@ export function initCalc({ esc, onPractice }) {
   function close() { $("calc").hidden = true; }
   function render() {
     $("calcTabs").querySelectorAll("button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.mode === mode)));
-    if (mode === "practice") practice(); else calculator();
+    if (mode === "practice" && !canPractice()) locked();
+    else if (mode === "practice") practice(); else calculator();
   }
+  function locked() {
+    $("calcBody").innerHTML = `<div class="dc-q"><span class="hint">Premium</span><p>Unlimited practice questions with step-by-step working, across 8 question types.</p></div>
+      <div class="row"><button class="btn pri" id="dcUnlock">Unlock Premium</button><button class="btn" id="dcFree">Use the free calculator</button></div>`;
+    $("dcUnlock").onclick = gate;
+    $("dcFree").onclick = () => { mode = "calculator"; render(); };
+  }
+  document.addEventListener("premium-change", () => { if (!$("calc").hidden) render(); });
   function practice() {
     if (!q) q = question(topic);
     $("calcBody").innerHTML = `

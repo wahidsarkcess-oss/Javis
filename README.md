@@ -1,3 +1,13 @@
+# NurseHub AI (formerly Jarvis)
+
+**Version 6:** a NurseHub AI brand and new icon, a splash screen and "What's new" notes, 4 more nursing decks (147 cards in total), a Premium unlock with signed keys, and a landing page at `/get/`.
+
+**Selling Premium:**
+- Edit `js/config.js` to set your prices, your Paystack Payment Page link (`PAYSTACK_URL`) and your WhatsApp number (`WHATSAPP`).
+- Make each buyer's key with your private key-maker file. Never upload that file here.
+- Free: chat, files, flashcards, 2 starter decks, the drug-dose calculator, tools, voice, backup and app lock.
+- Premium: mock exams, drug-calc practice, the writing studio, the daily briefing and calls, all decks and accent colours.
+
 # Jarvis for iPhone (advanced)
 
 A private AI assistant whose brain runs entirely on your iPhone. Chats, memories, files and notes stay on the phone, and it works offline once the model has downloaded. Web search and random calls are optional.

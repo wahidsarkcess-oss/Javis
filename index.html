@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<title>Jarvis</title>
+<title>NurseHub AI</title>
 <meta name="description" content="A private AI assistant that runs entirely on your iPhone.">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Jarvis">
+<meta name="apple-mobile-web-app-title" content="NurseHub AI">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#0b0d12">
 <link rel="manifest" href="manifest.webmanifest">
@@ -42,7 +42,7 @@
 
 <header class="top">
   <button class="ib" id="openDrawer" aria-label="Chats"><svg><use href="#i-menu"/></svg></button>
-  <h1 id="title">Jarvis</h1>
+  <h1 id="title">NurseHub AI</h1>
   <button class="chip" id="statusChip" aria-label="Model status"><span class="dot" id="dot"></span><span id="statusText">Starting…</span></button>
   <span class="grow"></span>
   <button class="ib" id="startCall" aria-label="Voice call"><svg><use href="#i-phone"/></svg></button>
@@ -77,7 +77,7 @@
 
 <footer class="composer">
   <button class="round" id="toolsBtn" aria-label="Tools" aria-haspopup="true"><svg><use href="#i-plus"/></svg></button>
-  <textarea id="input" rows="1" placeholder="Message Jarvis" enterkeyhint="send" aria-label="Message"></textarea>
+  <textarea id="input" rows="1" placeholder="Message" enterkeyhint="send" aria-label="Message"></textarea>
   <button class="round" id="mic" aria-label="Dictate" hidden><svg><use href="#i-mic"/></svg></button>
   <button class="round pri" id="send" aria-label="Send"><svg><use href="#i-up"/></svg></button>
 </footer>
@@ -128,6 +128,7 @@
     <button role="tab" data-tab="notes">Notes</button>
     <button role="tab" data-tab="voice">Voice &amp; calls</button>
     <button role="tab" data-tab="web">Web</button>
+    <button role="tab" data-tab="premium">Premium</button>
     <button role="tab" data-tab="look">Look &amp; lock</button>
     <button role="tab" data-tab="backup">Backup</button>
   </div>
@@ -156,13 +157,13 @@
     <label class="f" for="aboutIn">About you</label>
     <textarea class="field" id="aboutIn" placeholder="e.g. My name is Sam. I study nursing. Keep answers short."></textarea>
     <h3>Memory</h3>
-    <p class="hint">Facts Jarvis remembers in every chat. Say “remember that…” in a chat, tap Remember under your message, or add one here.</p>
+    <p class="hint">Facts your assistant remembers in every chat. Say “remember that…” in a chat, tap Remember under your message, or add one here.</p>
     <form class="row" id="memForm"><input class="field" id="memIn" placeholder="e.g. My exam is on 12 January" style="flex:1"><button class="btn">Add</button></form>
     <ul class="list" id="memList"></ul>
   </div>
 
   <div class="pane" data-pane="files" hidden>
-    <p class="hint">Add PDFs, Word (.docx) or text files. Jarvis reads them on your phone and uses the most relevant parts to answer. Scanned PDFs (photos of pages) have no text to read.</p>
+    <p class="hint">Add PDFs, Word (.docx) or text files. Your assistant reads them on your phone and uses the most relevant parts to answer. Scanned PDFs (photos of pages) have no text to read.</p>
     <div class="row"><button class="btn pri" id="addFile">Add a file</button></div>
     <div class="bar" id="fileBarWrap" hidden><i id="fileBar"></i></div>
     <p class="hint" id="fileMsg"></p>
@@ -183,9 +184,9 @@
     <p class="hint" id="micHint"></p>
 
     <h3>Daily briefing</h3>
-    <p class="hint">Once calls are set up (below), Jarvis calls every morning with your reminders, flashcards due and a question of the day. The time is set in GitHub with the variable <code>BRIEFING_HOUR</code> (default 6, Ghana time; set it to <code>off</code> to stop). You can also get a briefing any time: tap + → Daily briefing, or say “brief me”.</p>
+    <p class="hint">Once calls are set up (below), your assistant calls every morning with your reminders, flashcards due and a question of the day. The time is set in GitHub with the variable <code>BRIEFING_HOUR</code> (default 6, Ghana time; set it to <code>off</code> to stop). You can also get a briefing any time: tap + → Daily briefing, or say “brief me”.</p>
     <h3>Random calls</h3>
-    <p class="hint">Jarvis can “call” you at random times during the day with a notification. Tap it to answer and talk. This needs Jarvis opened from the Home Screen icon, and a one-time setup in your GitHub repository.</p>
+    <p class="hint">Your assistant can “call” you at random times during the day with a notification. Tap it to answer and talk. This needs the app opened from the Home Screen icon, and a one-time setup in your GitHub repository.</p>
     <div class="row"><button class="btn pri" id="enableCalls">Enable calls on this iPhone</button><button class="btn" id="testCall">Preview the call screen</button></div>
     <p class="hint" id="callMsg"></p>
     <div id="callKeys" hidden>
@@ -203,7 +204,11 @@
     <p class="hint">When on, a “Web search” button appears above the message box. Searches only run when that button is lit, or when you start a message with “search” or ask about news or the latest. Your search words are sent to the search service, but the AI still runs on your phone.</p>
     <label class="f" for="tavilyIn">Tavily API key (optional, free)</label>
     <input class="field" id="tavilyIn" placeholder="tvly-…" autocomplete="off" spellcheck="false">
-    <p class="hint">Without a key, Jarvis searches Wikipedia. With a free key from tavily.com it can search the whole web, including news. If Tavily doesn't work from your phone, Jarvis uses Wikipedia instead.</p>
+    <p class="hint">Without a key, it searches Wikipedia. With a free key from tavily.com it can search the whole web, including news. If Tavily doesn't work from your phone, Wikipedia is used instead.</p>
+  </div>
+
+  <div class="pane" data-pane="premium" hidden>
+    <div id="premiumStatus"></div>
   </div>
 
   <div class="pane" data-pane="look" hidden>
@@ -213,8 +218,8 @@
     <div class="swatches" id="swatches"></div>
 
     <h3>App lock</h3>
-    <p class="hint">Ask for a passcode (or Face ID) when Jarvis opens. This keeps people out of your chats on an unlocked phone, but your data isn't encrypted.</p>
-    <div class="toggle"><span>Lock Jarvis</span><input type="checkbox" id="lockIn"></div>
+    <p class="hint">Ask for a passcode (or Face ID) when the app opens. This keeps people out of your chats on an unlocked phone, but your data isn't encrypted.</p>
+    <div class="toggle"><span>Lock the app</span><input type="checkbox" id="lockIn"></div>
     <form id="pinForm" hidden>
       <label class="f" for="pin1">New passcode (4–6 digits)</label>
       <input class="field" id="pin1" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="new-password">
@@ -224,7 +229,7 @@
     </form>
     <div id="lockOpts" hidden>
       <div class="row"><button class="btn" id="bioBtn">Also unlock with Face ID</button><button class="btn" id="changePin">Change passcode</button></div>
-      <label class="f" for="lockAfter">Lock after leaving Jarvis</label>
+      <label class="f" for="lockAfter">Lock after leaving the app</label>
       <select class="field" id="lockAfter"><option value="0">Immediately</option><option value="60">After 1 minute</option><option value="300">After 5 minutes</option><option value="900">After 15 minutes</option></select>
       <div class="row"><button class="btn" id="lockNow">Lock now</button></div>
     </div>
@@ -264,6 +269,19 @@
 <section class="panel" id="write" hidden aria-label="Writing studio">
   <div class="study-head"><h2>Writing studio</h2><button class="ib" id="writeClose" aria-label="Close"><svg><use href="#i-x"/></svg></button></div>
   <div id="wrBody"></div>
+</section>
+
+<section class="upsell" id="upsell" hidden aria-label="Premium">
+  <div class="up-card"><button class="ib up-x" id="upClose" aria-label="Close"><svg><use href="#i-x"/></svg></button><div id="upBody"></div></div>
+</section>
+
+<section class="whatsnew" id="whatsnew" hidden aria-label="What's new">
+  <div class="up-card"><div id="wnBody"></div></div>
+</section>
+
+<section class="splash" id="splash" aria-hidden="true">
+  <img src="icon-192.png" alt="" width="96" height="96">
+  <b>NurseHub AI</b>
 </section>
 
 <section class="onboard" id="onboard" hidden aria-label="Welcome"></section>
@@ -313,7 +331,7 @@
 </section>
 
 <section class="call" id="call" hidden aria-label="Voice call">
-  <div class="call-top"><span id="callName">Jarvis</span><span id="callTime">00:00</span></div>
+  <div class="call-top"><span id="callName">Nova</span><span id="callTime">00:00</span></div>
   <div class="orb big" aria-hidden="true"><svg viewBox="0 0 200 200"><use href="#orbArt"/></svg></div>
   <p class="call-status" id="callStatus">Connecting…</p>
   <p class="call-cap" id="callCap"></p>
