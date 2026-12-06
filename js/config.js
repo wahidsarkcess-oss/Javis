@@ -3,7 +3,7 @@ export const CONFIG = {
   APP_NAME: "NurseHub AI",
   TAGLINE: "Your private study partner and assistant, on your phone.",
   ASSISTANT_DEFAULT: "Nova", // name new users' assistant starts with (they can rename it)
-  VERSION: "6.2.1",
+  VERSION: "6.2.2",
 
   // Premium
   PRICE_LIFETIME: "GH₵ 60",
@@ -17,8 +17,8 @@ export const CONFIG = {
 };
 
 export const WHATS_NEW = [
-  "Voice calls no longer hang up on their own: it keeps listening until you speak, and pauses after long silence",
-  "Fixed calls freezing while the assistant was speaking",
-  "Screen stays awake during calls",
-  "Proactive assistant: exam countdowns, follow-up quizzes, personal check-in calls (from 6.2)",
+  "Stops the crash loop: if iOS closes the app for using too much memory, it reopens safely without loading the brain",
+  "Low-memory mode now uses noticeably less memory and turns on automatically after a crash",
+  "One-tap switch to a smaller brain if crashes keep happening",
+  "Voice calls no longer hang up on their own (6.2.1)",
 ];

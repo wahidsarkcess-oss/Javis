@@ -184,6 +184,7 @@ async function loadModel(id, extra) {
     });
     setStatus("Warming up…", "busy");
     await llm.warmUp();
+    setTimeout(() => { if (llm.loadedId) llm.clearCrashes(); }, 120000);
     setStatus(m ? m.name : "Ready", "on");
     $("progText").textContent = "Ready. Works offline from now on."; $("bar").style.width = "100%";
     $("helloSub").textContent = "Ready. Ask me anything, or tap + for tools.";
@@ -212,10 +213,15 @@ async function initModels() {
   const cached = await Promise.all(llm.available.map((m) => llm.cached(m.id)));
   $("models").innerHTML = llm.available.map((m, i) => `<label class="model${cached[i] ? " cached" : ""}"><input type="radio" name="model" value="${esc(m.id)}" ${m.id === S.model ? "checked" : ""}><b>${esc(m.name)}</b><span class="tag${m.rec ? " rec" : ""}">${esc(m.tag)}</span><small>${esc(m.note)}${m.mb ? ` Needs about ${(m.mb / 1024).toFixed(1)} GB of memory.` : ""}</small></label>`).join("");
   if (llm.crashedId) {
+    // Safe start: don't load the brain automatically, or the crash just repeats.
     const bad = llm.available.find((m) => m.id === llm.crashedId), smaller = llm.smaller(llm.crashedId);
-    const msg = `Last time, iOS closed the app while loading ${bad ? bad.name : "the brain"}, probably because it ran out of memory. ${smaller ? `Try ${smaller.name}, or ` : "Try "}turn on Low-memory mode below, close other apps, then tap Download & start.`;
-    $("progText").textContent = msg; $("helloSub").textContent = "The brain didn't finish loading last time. Open settings for tips.";
-    setStatus("Needs attention", "");
+    if (!S.lowMem) { S.lowMem = llm.lowMemory = true; $("lowMemIn").checked = true; saveS(); }
+    crashOffer = { bad, smaller };
+    const msg = `iOS closed the app because the brain (${bad ? bad.name : "AI"}) used too much memory. I've turned on Low-memory mode.${smaller ? ` If it happens again, switch to ${smaller.name}.` : ""} Close other apps before loading.`;
+    $("progText").textContent = msg;
+    $("helloSub").textContent = "Safe start: the brain wasn't loaded automatically.";
+    setStatus("Safe start", "");
+    showCrashCard();
     return;
   }
   if (cached[llm.available.findIndex((m) => m.id === S.model)]) loadModel(S.model);
@@ -367,6 +373,16 @@ function proactiveCtx() {
   };
 }
 let briefedOn = "";
+let crashOffer = null;
+function showCrashCard() {
+  if (!crashOffer) return;
+  const { bad, smaller } = crashOffer;
+  const again = llm.crashCount >= 2;
+  $("chat").insertAdjacentHTML("beforeend", `<div class="msg bot crash-card"><p><b>The app closed unexpectedly.</b> Your iPhone ran out of memory running ${esc(bad ? bad.name : "the brain")}. To stop it happening again, the brain wasn't loaded this time, and Low-memory mode is now on.</p>
+    <p>${again && smaller ? `It has happened ${llm.crashCount} times, so I recommend the smaller brain.` : "Close other apps (swipe them away), then choose:"}</p>
+    <div class="row">${smaller ? `<button class="mini${again ? " go" : ""}" data-crash="smaller">Use ${esc(smaller.name)} (smaller)</button>` : ""}<button class="mini${again ? "" : " go"}" data-crash="retry">Load ${esc(bad ? bad.name : "it")} in low-memory mode</button></div></div>`);
+  $("chat").scrollTop = $("chat").scrollHeight;
+}
 async function runProactive(reason = "open") {
   if (!S.proactive || busy || !chat || call.on) return;
   if (reason !== "push" && Date.now() - lastNudgeAt < 2 * 3600e3) return;
@@ -765,6 +781,15 @@ function bind() {
   $("chat").addEventListener("click", async (e) => {
     const t = e.target;
     if (t.closest("[data-retry]")) { retryLast(); return; }
+    const cr = t.closest("[data-crash]");
+    if (cr && crashOffer) {
+      const id = cr.dataset.crash === "smaller" && crashOffer.smaller ? crashOffer.smaller.id : crashOffer.bad?.id || S.model;
+      S.model = id; saveS(); crashOffer = null; t.closest(".crash-card").remove();
+      noteInChat("Loading the brain… keep the app open.");
+      await loadModel(id);
+      if (llm.loadedId) { noteInChat("Ready. If the app closes again, choose a smaller brain in Settings → Brain."); }
+      return;
+    }
     const nd = t.closest("[data-nudge]");
     if (nd) { const m = chat.msgs[+nd.dataset.i]; m.card.done = true; await saveChat(); renderChat(); doAction(nd.dataset.nudge); return; }
     const evb = t.closest("[data-ev]");

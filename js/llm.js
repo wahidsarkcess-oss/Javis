@@ -12,6 +12,7 @@ export const CANDIDATES = [
 ];
 
 const CRASH_KEY = "nh-loading";
+const RUN_KEY = "nh-running"; // set while the brain is loaded and the app is on screen
 const isGpuLoss = (e) => /device (?:was )?lost|GPUDevice|DXGI|gpu.*(?:lost|reset)|Instance reference no longer exists/i.test(String(e?.message || e));
 
 export const llm = {
@@ -23,6 +24,7 @@ export const llm = {
   available: [],
   loading: null,
   crashedId: "",
+  crashCount: 0,
   lastSpeed: 0,
   queue: Promise.resolve(),
 
@@ -36,7 +38,25 @@ export const llm = {
 
   async init() {
     // If the last load never finished, iOS probably closed the app for using too much memory.
-    try { this.crashedId = localStorage.getItem(CRASH_KEY) || ""; localStorage.removeItem(CRASH_KEY); } catch {}
+    try {
+      this.crashedId = localStorage.getItem(CRASH_KEY) || "";
+      localStorage.removeItem(CRASH_KEY);
+      // Still marked as running means the page died while in use (iOS closes it when memory runs out).
+      const run = JSON.parse(localStorage.getItem(RUN_KEY) || "null");
+      if (run && !this.crashedId) this.crashedId = run.id;
+      localStorage.removeItem(RUN_KEY);
+      const c = JSON.parse(localStorage.getItem("nh-crashes") || '{"n":0,"t":0}');
+      if (this.crashedId) { c.n = Date.now() - c.t < 6 * 3600e3 ? c.n + 1 : 1; c.t = Date.now(); localStorage.setItem("nh-crashes", JSON.stringify(c)); }
+      this.crashCount = this.crashedId ? c.n : 0;
+    } catch {}
+    // A clean exit (switching apps, locking the phone) clears the running mark.
+    document.addEventListener("visibilitychange", () => {
+      try {
+        if (document.hidden) localStorage.removeItem(RUN_KEY);
+        else if (this.loadedId) localStorage.setItem(RUN_KEY, JSON.stringify({ id: this.loadedId, t: Date.now() }));
+      } catch {}
+    });
+    addEventListener("pagehide", () => { try { localStorage.removeItem(RUN_KEY); } catch {} });
     const g = await this.gpu();
     if (!g.ok) return { ok: false, reason: "gpu" };
     try { this.lib = await import(LIB); } catch { return { ok: false, reason: "offline" }; }
@@ -60,7 +80,8 @@ export const llm = {
     if (this.loading) return this.loading;
     const m = this.available.find((x) => x.id === id);
     this.ctx = this.lowMemory ? 2048 : m && m.mb > 3000 ? 2048 : 4096;
-    const opts = { context_window_size: this.ctx };
+    // Low-memory mode: shorter memory of the chat and smaller processing chunks.
+    const opts = this.lowMemory ? { context_window_size: this.ctx, prefill_chunk_size: 512 } : { context_window_size: this.ctx };
     const cb = (r) => onProgress && onProgress(r);
     this.loading = (async () => {
       let lock = null;
@@ -76,7 +97,7 @@ export const llm = {
           await this.engine.reload(id, opts);
         }
         this.loadedId = id;
-        try { localStorage.removeItem(CRASH_KEY); } catch {}
+        try { localStorage.removeItem(CRASH_KEY); if (!document.hidden) localStorage.setItem(RUN_KEY, JSON.stringify({ id, t: Date.now() })); } catch {}
       } catch (e) {
         try { localStorage.removeItem(CRASH_KEY); } catch {}
         throw e;
@@ -107,7 +128,9 @@ export const llm = {
   async reset() {
     try { await this.engine?.unload(); } catch {}
     this.engine = null; this.loadedId = "";
+    try { localStorage.removeItem(RUN_KEY); } catch {}
   },
+  clearCrashes() { try { localStorage.removeItem("nh-crashes"); } catch {} this.crashedId = ""; this.crashCount = 0; },
 
   stop() { try { this.engine?.interruptGenerate(); } catch {} },
 

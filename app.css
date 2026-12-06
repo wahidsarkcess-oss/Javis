@@ -369,3 +369,6 @@ a.btn{text-decoration:none}
 .t-ev.soon{border-color:var(--bad)}.t-ev.soon b{color:var(--bad)}
 .t-ev.add{place-content:center;justify-items:center;font-size:24px;color:var(--acc2);border-style:dashed;min-width:70px}
 #tAddEv.mini{margin-top:12px}
+
+.crash-card{border-color:color-mix(in srgb,var(--bad) 55%,var(--line))}
+.crash-card .row{margin-top:8px}
