@@ -73,7 +73,14 @@ export const llm = {
   },
 
   cached(id) { return this.lib ? this.lib.hasModelInCache(id).catch(() => false) : Promise.resolve(false); },
-  smaller(id) { const i = this.available.findIndex((m) => m.id === id); return i > 0 ? this.available[i - 1] : null; },
+  // The brain with the next-lowest memory need (not just the next one in the list).
+  smaller(id) {
+    const cur = this.available.find((m) => m.id === id);
+    if (!cur) return null;
+    const lighter = this.available.filter((m) => (m.mb || 0) < (cur.mb || 0)).sort((a, b) => b.mb - a.mb);
+    return lighter[0] || null;
+  },
+  lightest() { return [...this.available].sort((a, b) => (a.mb || 0) - (b.mb || 0))[0] || null; },
 
   load(id, onProgress) {
     if (this.loadedId === id) return Promise.resolve();

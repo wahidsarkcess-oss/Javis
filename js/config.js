@@ -3,7 +3,7 @@ export const CONFIG = {
   APP_NAME: "NurseHub AI",
   TAGLINE: "Your private study partner and assistant, on your phone.",
   ASSISTANT_DEFAULT: "Nova", // name new users' assistant starts with (they can rename it)
-  VERSION: "6.2.2",
+  VERSION: "6.2.3",
 
   // Premium
   PRICE_LIFETIME: "GH₵ 60",
@@ -19,6 +19,6 @@ export const CONFIG = {
 export const WHATS_NEW = [
   "Stops the crash loop: if iOS closes the app for using too much memory, it reopens safely without loading the brain",
   "Low-memory mode now uses noticeably less memory and turns on automatically after a crash",
-  "One-tap switch to a smaller brain if crashes keep happening",
+  "One-tap switch to the lightest-memory brain if crashes keep happening, with memory needs shown for each brain",
   "Voice calls no longer hang up on their own (6.2.1)",
 ];

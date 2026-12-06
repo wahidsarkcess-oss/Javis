@@ -380,7 +380,7 @@ function showCrashCard() {
   const again = llm.crashCount >= 2;
   $("chat").insertAdjacentHTML("beforeend", `<div class="msg bot crash-card"><p><b>The app closed unexpectedly.</b> Your iPhone ran out of memory running ${esc(bad ? bad.name : "the brain")}. To stop it happening again, the brain wasn't loaded this time, and Low-memory mode is now on.</p>
     <p>${again && smaller ? `It has happened ${llm.crashCount} times, so I recommend the smaller brain.` : "Close other apps (swipe them away), then choose:"}</p>
-    <div class="row">${smaller ? `<button class="mini${again ? " go" : ""}" data-crash="smaller">Use ${esc(smaller.name)} (smaller)</button>` : ""}<button class="mini${again ? "" : " go"}" data-crash="retry">Load ${esc(bad ? bad.name : "it")} in low-memory mode</button></div></div>`);
+    <div class="row">${smaller ? `<button class="mini${again ? " go" : ""}" data-crash="smaller">Use ${esc(smaller.name)} (${smaller.mb ? "~" + (smaller.mb / 1024).toFixed(1) + " GB" : "lighter"})</button>` : ""}<button class="mini${again ? "" : " go"}" data-crash="retry">Load ${esc(bad ? bad.name : "it")} in low-memory mode</button></div></div>`);
   $("chat").scrollTop = $("chat").scrollHeight;
 }
 async function runProactive(reason = "open") {

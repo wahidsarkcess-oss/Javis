@@ -1,8 +1,8 @@
 // First-run setup: name, a brain that suits the phone, Home Screen tip.
 import { CONFIG } from "./config.js";
 const CHOICES = [
-  { base: "Qwen2.5-0.5B-Instruct", title: "Fast", sub: "Older iPhones (11–13), quickest replies", size: "about 0.4 GB download" },
-  { base: "Llama-3.2-1B-Instruct", title: "Balanced", sub: "Most iPhones. Recommended.", size: "about 0.9 GB download", rec: true },
+  { base: "SmolLM2-360M-Instruct", title: "Fast", sub: "Lightest: older iPhones and non-Pro models", size: "" },
+  { base: "Llama-3.2-1B-Instruct", title: "Balanced", sub: "iPhone 13 Pro or newer. Recommended.", size: "", rec: true },
   { base: "Qwen2.5-1.5B-Instruct", title: "Smart", sub: "iPhone 15 Pro or newer, best answers", size: "about 1.3 GB download" },
 ];
 
@@ -33,7 +33,7 @@ export function runOnboarding(ctx) {
       if (!choice && opts.length) choice = (opts.find((c) => c.rec) || opts[0]).m.id;
       el.innerHTML = `<div class="ob">${dots()}<h2>Choose a brain</h2>
         ${opts.length ? `<p>This downloads once (Wi-Fi is best), then works offline. You can change it later in Settings.</p>
-        <div class="ob-choices">${opts.map((c) => `<label class="ob-choice"><input type="radio" name="obm" value="${esc(c.m.id)}" ${c.m.id === choice ? "checked" : ""}><span><b>${esc(c.title)}</b>${c.rec ? '<em>Recommended</em>' : ""}<small>${esc(c.sub)} · ${esc(c.size)}</small></span></label>`).join("")}</div>
+        <div class="ob-choices">${opts.map((c) => `<label class="ob-choice"><input type="radio" name="obm" value="${esc(c.m.id)}" ${c.m.id === choice ? "checked" : ""}><span><b>${esc(c.title)}</b>${c.rec ? '<em>Recommended</em>' : ""}<small>${esc(c.sub)} · needs ~${c.m.mb ? (c.m.mb / 1024).toFixed(1) : "?"} GB memory</small></span></label>`).join("")}</div>
         <div class="bar"><i id="obBar"></i></div><p class="hint" id="obProg"></p>
         <button class="btn pri wide" id="obDl">Download &amp; continue</button>
         <button class="btn wide ghost" id="obSkip">Later</button>`
