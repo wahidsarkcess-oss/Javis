@@ -9,6 +9,9 @@ const end = parseInt(env.CALL_END_HOUR || "21", 10);
 const briefHourRaw = (env.BRIEFING_HOUR || "6").trim().toLowerCase();
 const briefHour = briefHourRaw === "off" ? -1 : parseInt(briefHourRaw, 10);
 let mode = (env.CALL_TYPE || "call").trim();
+const eveRaw = (env.EVENING_HOUR || "19").trim().toLowerCase();
+const eveHour = eveRaw === "off" ? -1 : parseInt(eveRaw, 10);
+const who = (env.ASSISTANT_NAME || "Jarvis").trim();
 
 if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY || !env.PUSH_SUBSCRIPTION) {
   console.log("Secrets missing: add VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and PUSH_SUBSCRIPTION. Skipping.");
@@ -18,6 +21,9 @@ if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY || !env.PUSH_SUBSCRIPTION) {
 if (!manual && new Date().getUTCHours() === briefHour) {
   mode = "briefing";
   console.log("Morning briefing time.");
+} else if (!manual && new Date().getUTCHours() === eveHour) {
+  mode = "nudge";
+  console.log("Evening nudge time.");
 } else if (!manual) {
   const hour = new Date().getUTCHours();
   const windowHours = Math.max(1, end - start);
@@ -44,13 +50,14 @@ const lines = [
 ];
 const briefingLines = ["Good morning! Ready for your briefing?", "Morning! Let me run you through today.", "Good morning. Here's your day in a minute."];
 const pickFrom = (a) => a[Math.floor(Math.random() * a.length)];
-const body = (env.MESSAGE || "").trim() || (mode === "briefing" ? pickFrom(briefingLines) : pickFrom(lines));
+const nudgeLines = ["Got 5 minutes? I've got something for you.", "Quick one before the day ends: tap to see what's next.", "Your study partner has a suggestion for tonight.", "A few flashcards now and you'll thank yourself tomorrow."];
+const body = (env.MESSAGE || "").trim() || (mode === "briefing" ? pickFrom(briefingLines) : mode === "nudge" ? pickFrom(nudgeLines) : pickFrom(lines));
 
 webpush.setVapidDetails("mailto:jarvis@example.com", env.VAPID_PUBLIC_KEY.trim(), env.VAPID_PRIVATE_KEY.trim());
 try {
   const res = await webpush.sendNotification(
     JSON.parse(env.PUSH_SUBSCRIPTION),
-    JSON.stringify({ title: mode === "briefing" ? "Your morning briefing" : "Jarvis is calling", body, mode: mode === "briefing" ? "briefing" : "" }),
+    JSON.stringify({ title: mode === "briefing" ? "Your morning briefing" : mode === "nudge" ? who : `${who} is calling`, body, mode: mode === "briefing" || mode === "nudge" ? mode : "" }),
     { TTL: 600, urgency: "high" }
   );
   console.log("Call sent:", res.statusCode, body);

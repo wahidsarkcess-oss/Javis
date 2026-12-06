@@ -3,7 +3,7 @@ export const CONFIG = {
   APP_NAME: "NurseHub AI",
   TAGLINE: "Your private study partner and assistant, on your phone.",
   ASSISTANT_DEFAULT: "Nova", // name new users' assistant starts with (they can rename it)
-  VERSION: "6.1",
+  VERSION: "6.2",
 
   // Premium
   PRICE_LIFETIME: "GH₵ 60",
@@ -17,10 +17,9 @@ export const CONFIG = {
 };
 
 export const WHATS_NEW = [
-  "Faster replies: the AI reuses work between messages and warms up right after loading",
-  "Smarter file answers: understands nursing abbreviations (BP, PPH, DKA…) and British/American spellings",
-  "Say “summarise my pharmacology notes” to get a summary of a whole file",
-  "Long chats are summarised as they grow, so the AI remembers the start",
-  "Answer length setting, a Retry button, and a speed readout",
-  "Low-memory mode and automatic recovery if iOS closes the app while loading",
+  "Your assistant is now proactive: when you open the app it brings up what matters most right now",
+  "Exam countdowns: mention “my exam is on 12 January” and tap Yes, or add one in Settings → You",
+  "“Quiz me tomorrow” under any answer: it follows up the next day with a 3-question check",
+  "Check-in calls now open with something personal: your exam, streak or cards due",
+  "Evening study nudge notification (needs calls set up)",
 ];

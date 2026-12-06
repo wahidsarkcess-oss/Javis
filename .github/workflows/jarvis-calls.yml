@@ -8,6 +8,8 @@
 # Optional repository variables (same page, "Variables" tab):
 #   CALLS_PER_DAY  e.g. 2   ·   CALL_START_HOUR e.g. 8   ·   CALL_END_HOUR e.g. 21   (24-hour, UTC/Ghana time)
 #   BRIEFING_HOUR  e.g. 6 (morning briefing call at 06:xx; "off" to disable)
+#   EVENING_HOUR   e.g. 19 (evening study nudge at 19:xx; "off" to disable)
+#   ASSISTANT_NAME e.g. Jarvis (name shown on notifications)
 #
 # Test it any time: Actions → "Jarvis random calls" → Run workflow (sends a call right away).
 
@@ -21,7 +23,7 @@ on:
       type:
         description: "Kind of call"
         type: choice
-        options: [call, briefing]
+        options: [call, briefing, nudge]
         default: call
       message:
         description: "What Jarvis should open the call with (optional)"
@@ -50,6 +52,8 @@ jobs:
           CALL_START_HOUR: ${{ vars.CALL_START_HOUR }}
           CALL_END_HOUR: ${{ vars.CALL_END_HOUR }}
           BRIEFING_HOUR: ${{ vars.BRIEFING_HOUR }}
+          EVENING_HOUR: ${{ vars.EVENING_HOUR }}
+          ASSISTANT_NAME: ${{ vars.ASSISTANT_NAME }}
           CALL_TYPE: ${{ github.event.inputs.type }}
           MANUAL: ${{ github.event_name == 'workflow_dispatch' }}
           MESSAGE: ${{ github.event.inputs.message }}

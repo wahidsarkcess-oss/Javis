@@ -1,6 +1,6 @@
 // Keeps the app available offline and receives "Jarvis is calling" notifications.
 // AI model files are cached separately by WebLLM and pass straight through.
-const SHELL = "jarvis-shell-v7";
+const SHELL = "jarvis-shell-v8";
 const FILES = [
   "./", "./index.html", "./app.css", "./worker.js", "./manifest.webmanifest",
   "./icon-192.png", "./icon-512.png", "./apple-touch-icon.png",
@@ -8,7 +8,7 @@ const FILES = [
   "./js/study.js", "./js/ocr.js", "./js/briefing.js",
   "./js/stats.js", "./js/today.js", "./js/exam.js", "./js/drugcalc.js", "./js/backup.js", "./js/onboard.js",
   "./js/packs.js", "./js/lock.js", "./js/writing.js",
-  "./js/config.js", "./js/premium.js",
+  "./js/config.js", "./js/premium.js", "./js/proactive.js",
 ];
 
 self.addEventListener("install", (e) => {
@@ -53,16 +53,16 @@ self.addEventListener("fetch", (e) => {
 self.addEventListener("push", (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data && e.data.text() }; }
-  const title = d.title || "Jarvis is calling";
+  const title = d.title || "Your assistant is calling";
   const line = d.body || "Got a minute? I wanted to check in.";
   e.waitUntil(self.registration.showNotification(title, {
     body: line,
     tag: "jarvis-call",
     renotify: true,
-    requireInteraction: true,
+    requireInteraction: d.mode !== "nudge",
     icon: "icon-192.png",
     badge: "icon-192.png",
-    data: { url: "./?call=1&line=" + encodeURIComponent(line) + (d.mode ? "&mode=" + encodeURIComponent(d.mode) : "") },
+    data: { url: d.mode === "nudge" ? "./?nudge=1" : "./?call=1&line=" + encodeURIComponent(line) + (d.mode ? "&mode=" + encodeURIComponent(d.mode) : "") },
   }));
 });
 

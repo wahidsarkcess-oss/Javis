@@ -353,3 +353,19 @@ a.btn{text-decoration:none}
 .panel:not([hidden]),.study:not([hidden]){animation:rise .28s cubic-bezier(.2,.8,.2,1)}
 .t-act,.btn,.round,.mini,.sug{transition:transform .12s}
 .t-act:active,.btn:active,.round:active,.sug:active{transform:scale(.96)}
+
+/* proactive */
+.nudge-acts{margin-top:10px}
+.mini.go{background:var(--acc);color:#fff;font-weight:600}
+.t-next{margin:16px 0 4px;padding:16px;border-radius:18px;background:linear-gradient(135deg,color-mix(in srgb,var(--acc) 18%,var(--sur)),var(--sur));border:1px solid color-mix(in srgb,var(--acc) 40%,var(--line))}
+.t-next p{margin:6px 0 4px;font-size:17px;line-height:1.4;font-weight:600}
+.t-next-who{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mut);font-weight:600}
+.t-dot{width:10px;height:10px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 4px color-mix(in srgb,var(--acc) 25%,transparent);animation:breathe 2s ease-in-out infinite}
+.t-evs{display:flex;gap:8px;overflow-x:auto;margin:12px 0 0;padding-bottom:2px;scrollbar-width:none}
+.t-ev{flex:none;min-width:92px;display:grid;justify-items:start;padding:10px 12px;border-radius:14px;background:var(--sur);border:1px solid var(--line)}
+.t-ev b{font-size:24px;line-height:1;font-variant-numeric:tabular-nums}
+.t-ev span{font-size:12px;color:var(--mut)}
+.t-ev small{font-size:12.5px;font-weight:600;max-width:120px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.t-ev.soon{border-color:var(--bad)}.t-ev.soon b{color:var(--bad)}
+.t-ev.add{place-content:center;justify-items:center;font-size:24px;color:var(--acc2);border-style:dashed;min-width:70px}
+#tAddEv.mini{margin-top:12px}

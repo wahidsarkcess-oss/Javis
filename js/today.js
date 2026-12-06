@@ -1,6 +1,6 @@
 // "Today" dashboard.
 export function renderToday(ctx) {
-  const { esc, name, assistant, stats, cards, reminder, lastExam } = ctx;
+  const { esc, name, assistant, stats, cards, reminder, lastExam, events = [], top, daysUntil } = ctx;
   const h = new Date().getHours();
   const hello = h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
   const due = cards.filter((c) => (c.due || 0) <= Date.now()).length;
@@ -24,6 +24,9 @@ export function renderToday(ctx) {
       <div><b>${done}</b><span>of ${goal}</span></div>
     </div>
   </div>
+
+  ${top ? `<div class="t-next"><div class="t-next-who"><span class="t-dot"></span>${esc(assistant)}</div><p>${esc(top.text)}</p><div class="row">${top.actions.filter(([, act]) => act !== "later").map(([l, act], k) => `<button class="${k === 0 ? "btn pri" : "btn"}" data-tnudge="${esc(act)}">${esc(l)}</button>`).join("")}</div></div>` : ""}
+  ${events.length ? `<div class="t-evs">${events.map((e) => { const d = daysUntil(e.date); return `<div class="t-ev${d <= 3 ? " soon" : ""}"><b>${d === 0 ? "Today" : d}</b><span>${d === 0 ? "" : d === 1 ? "day" : "days"}</span><small>${esc(e.title)}</small></div>`; }).join("")}<button class="t-ev add" id="tAddEv" aria-label="Add exam or deadline">+<small>Add</small></button></div>` : `<button class="mini" id="tAddEv">+ Add an exam or deadline for a countdown</button>`}
 
   <div class="t-stats">
     <div><b>${streak}</b><span>day streak</span></div>

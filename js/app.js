@@ -18,6 +18,7 @@ import { initLock, makePin, biometricAvailable, registerBiometric } from "./lock
 import { initWriting } from "./writing.js";
 import { CONFIG, WHATS_NEW } from "./config.js";
 import { initPremium } from "./premium.js";
+import { moments, detectEvent, callOpener, daysUntil } from "./proactive.js";
 const BRAND = CONFIG.APP_NAME, ASST = CONFIG.ASSISTANT_DEFAULT;
 setTimeout(() => document.getElementById("splash")?.classList.add("out"), 6000); // never get stuck on the splash
 
@@ -26,10 +27,11 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const X = '<svg><use href="#i-x"/></svg>';
 
 // ---------------- state ----------------
-const S = { name: CONFIG.ASSISTANT_DEFAULT, about: "", speak: false, voice: "", rate: 1.02, model: "", web: false, tavily: "", useFiles: true, lang: "English", user: "", theme: "auto", accent: "#4c8dff", lock: { on: false, after: 60 }, style: "balanced", lowMem: false };
+const S = { name: CONFIG.ASSISTANT_DEFAULT, about: "", speak: false, voice: "", rate: 1.02, model: "", web: false, tavily: "", useFiles: true, lang: "English", user: "", theme: "auto", accent: "#4c8dff", lock: { on: false, after: 60 }, style: "balanced", lowMem: false, proactive: true };
 const STYLES = { short: ["Keep answers brief: 1–4 sentences unless the user asks for more.", 300], balanced: ["Be clear and concise; use short paragraphs or bullet lists when helpful.", 640], detailed: ["Give thorough, well-structured answers with headings or bullet points where useful.", 1000] };
 const ACCENTS = [["#4c8dff", "Blue"], ["#0fb5a6", "Teal"], ["#7c5cff", "Violet"], ["#f0506e", "Rose"], ["#f2a20c", "Amber"], ["#6b7a90", "Slate"]];
 let chats = [], chat = null, docs = [], memories = [], notes = [], timers = [];
+let events = [], followups = [], nudged = [], lastActiveBefore = 0, lastNudgeAt = 0;
 let busy = false, webNext = false, pushInfo = null, study = null, exam = null, calc = null, pendingRestore = null, lockUI = null, writing = null, premium = null;
 const stats = createStats(db);
 const LANG = { English: "en", French: "fr", Twi: "en", Hausa: "en", Ewe: "en" };
@@ -105,17 +107,22 @@ function cardHTML(m, i) {
     const when = c.when ? localInput(new Date(c.when)) : localInput(new Date(Date.now() + 36e5));
     return `<div class="card" data-rem="${i}"><input class="field rtitle" value="${esc(c.title)}" aria-label="Reminder"><input class="field rwhen" type="datetime-local" value="${when}" aria-label="When"><div class="row"><a class="btn pri" href="#" data-ics="${i}">Add to iPhone Calendar</a></div><p class="hint">Calendar alerts work even when the app is closed.</p></div>`;
   }
+  if (c.kind === "nudge") {
+    return c.done ? "" : `<div class="row nudge-acts">${c.actions.map(([label, act], k) => `<button class="mini${k === 0 ? " go" : ""}" data-nudge="${esc(act)}" data-i="${i}">${esc(label)}</button>`).join("")}</div>`;
+  }
   if (c.kind === "ocr") {
     return `<div class="ocr" data-ocrbox="${i}">${esc(c.text)}</div><div class="row"><button class="mini" data-ocr="read" data-i="${i}">Read aloud</button><button class="mini" data-ocr="explain" data-i="${i}">Explain</button><button class="mini" data-ocr="cards" data-i="${i}">Make flashcards</button><button class="mini" data-ocr="save" data-i="${i}">Save to my files</button><button class="mini" data-ocr="more" data-i="${i}">Show all</button></div>`;
   }
   return "";
 }
 function bubble(m, i) {
-  if (m.role === "user") return `<div class="msg user">${esc(m.content)}</div>` + (m.suggest
+  if (m.role === "user") return `<div class="msg user">${esc(m.content)}</div>` + (m.event
+    ? `<div class="suggest">Add <q>${esc(m.event.title)}</q> on ${esc(new Date(m.event.date).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }))} to your countdown? <button class="mini" data-ev="yes" data-i="${i}">Yes</button><button class="mini" data-ev="no" data-i="${i}">No</button></div>`
+    : "") + (m.suggest
     ? `<div class="suggest">Remember <q>${esc(m.suggest)}</q>? <button class="mini" data-sug="yes" data-i="${i}">Yes</button><button class="mini" data-sug="no" data-i="${i}">No</button></div>`
     : `<div class="urow"><button class="mini" data-remember="${i}">Remember</button></div>`);
   const srcs = (m.sources || []).map((s, k) => s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener">[${k + 1}] ${esc(s.title)}</a>` : `<span>${esc(s.name)}${s.page ? " · p." + esc(s.page) : ""}</span>`).join("");
-  return `<div class="msg bot">${md(m.card?.kind === "ocr" ? m.content.split("\n\n")[0] : m.content)}${m.card ? cardHTML(m, i) : ""}${srcs ? `<div class="srcs">${srcs}</div>` : ""}<div class="meta"><button class="mini" data-copy="${i}">Copy</button><button class="mini" data-say="${i}">Speak</button>${chat && i === chat.msgs.length - 1 && i > 0 && chat.msgs[i - 1].role === "user" && !m.card ? `<button class="mini" data-retry>Retry</button>` : ""}</div></div>`;
+  return `<div class="msg bot">${md(m.card?.kind === "ocr" ? m.content.split("\n\n")[0] : m.content)}${m.card ? cardHTML(m, i) : ""}${srcs ? `<div class="srcs">${srcs}</div>` : ""}<div class="meta"><button class="mini" data-copy="${i}">Copy</button><button class="mini" data-say="${i}">Speak</button>${chat && i === chat.msgs.length - 1 && i > 0 && chat.msgs[i - 1].role === "user" && !m.card ? `<button class="mini" data-retry>Retry</button><button class="mini" data-follow="${i}">${m.followed ? "I'll quiz you tomorrow" : "Quiz me tomorrow"}</button>` : ""}</div></div>`;
 }
 function renderChat() {
   const el = $("chat");
@@ -342,6 +349,56 @@ async function handleTool(it, text) {
   }
 }
 
+// ---------------- proactive ----------------
+async function addEvent(title, date) {
+  events.push({ id: uid(), title, date });
+  events.sort((a, b) => new Date(a.date) - new Date(b.date));
+  await db.setKV("events", events); renderEvents();
+}
+function proactiveCtx() {
+  const now = new Date();
+  const cards = study ? study.all() : [];
+  const fresh = docs.filter((d) => now - d.added < 2 * 864e5).sort((a, b) => b.added - a.added)[0];
+  const mentioned = fresh && chats.some((c) => c.msgs.some((m) => m.role === "user" && m.ts > fresh.added));
+  return {
+    name: S.user, now, events: events.filter((e) => daysUntil(e.date) >= 0), followups, due: study ? study.dueCount() : 0, totalCards: cards.length,
+    today: stats.today(), streak: stats.streak(), reminder: nextReminder(), newDoc: mentioned ? null : fresh,
+    lastActive: lastActiveBefore, briefedToday: briefedOn === dayKey(),
+  };
+}
+let briefedOn = "";
+async function runProactive(reason = "open") {
+  if (!S.proactive || busy || !chat || call.on) return;
+  if (reason !== "push" && Date.now() - lastNudgeAt < 2 * 3600e3) return;
+  const list = moments(proactiveCtx()).filter((m) => m.score >= 40 && !nudged.includes(m.id));
+  const top = list[0];
+  if (!top) return;
+  lastNudgeAt = Date.now(); db.setKV("lastNudgeAt", lastNudgeAt);
+  nudged = [...nudged, top.id].slice(-80); db.setKV("nudged", nudged);
+  const last = chat.msgs.at(-1);
+  if (last && last.card?.kind === "nudge") chat.msgs.pop(); // replace an unanswered nudge
+  chat.msgs.push({ role: "assistant", content: top.text, ts: Date.now(), card: { kind: "nudge", actions: top.actions } });
+  await saveChat(); renderChat();
+  if (S.speak) voice.speak(top.text);
+}
+async function doAction(act) {
+  if (act === "later") return;
+  if (act === "review") { study.open(); setTimeout(() => { if (!$("stReview").disabled) $("stReview").click(); }, 200); return; }
+  if (act === "exam") return exam.open();
+  if (act === "study") return study.open();
+  if (act === "briefing") return briefingInChat();
+  if (act.startsWith("ask:")) return send(act.slice(4));
+  if (act.startsWith("quiz:")) {
+    const f = followups.find((x) => x.id === act.slice(5));
+    if (f) { f.done = true; await db.setKV("followups", followups); send(`Quiz me with 3 multiple-choice questions (A–D) about: ${f.topic}. Ask one question at a time and wait for my answer.`); }
+  }
+}
+function renderEvents() {
+  const el = $("evList"); if (!el) return;
+  const up = events.filter((e) => daysUntil(e.date) >= 0);
+  el.innerHTML = up.map((e) => `<li><span>${esc(e.title)}<small>${new Date(e.date).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" })} · ${daysUntil(e.date) === 0 ? "today" : daysUntil(e.date) === 1 ? "tomorrow" : "in " + daysUntil(e.date) + " days"}</small></span><button class="del" data-delev="${esc(e.id)}" aria-label="Remove">${X}</button></li>`).join("") || `<li><span class="hint">No exams or deadlines yet. Mention one in a chat (“my exam is on 12 January”) or add it here.</span></li>`;
+}
+
 // ---------------- today ----------------
 function nextReminder() {
   let best = null;
@@ -354,7 +411,8 @@ function nextReminder() {
 async function openToday() {
   closeAll();
   const exams = (await db.getKV("exams", [])) || [];
-  $("todayBody").innerHTML = renderToday({ esc, name: S.user, assistant: S.name.trim() || ASST, stats, cards: study.all(), reminder: nextReminder(), lastExam: exams[0] });
+  const top = S.proactive ? moments(proactiveCtx()).filter((m) => m.score >= 40)[0] : null;
+  $("todayBody").innerHTML = renderToday({ esc, name: S.user, assistant: S.name.trim() || ASST, stats, cards: study.all(), reminder: nextReminder(), lastExam: exams[0], events: events.filter((e) => daysUntil(e.date) >= 0).slice(0, 3), top, daysUntil });
   $("today").hidden = false;
   db.setKV("todaySeen", dayKey());
 }
@@ -368,6 +426,7 @@ async function briefing({ spoken = false, onText } = {}) {
 }
 async function briefingInChat() {
   if (busy || !premium.require("briefing")) return;
+  briefedOn = dayKey(); db.setKV("briefedOn", briefedOn);
   if (!chat) await newChat();
   chat.msgs.push({ role: "user", content: "Daily briefing", ts: Date.now() });
   await saveChat(); renderChat();
@@ -416,7 +475,10 @@ async function send(text) {
   if (it) return handleTool(it, text);
 
   const sug = suggestMemory(text, memories.map((m) => m.text));
-  chat.msgs.push({ role: "user", content: text, ts: Date.now(), ...(sug ? { suggest: sug } : {}) });
+  let ev = detectEvent(text);
+  if (ev && events.some((e) => e.title.toLowerCase() === ev.title.toLowerCase() && e.date.slice(0, 10) === ev.date.slice(0, 10))) ev = null;
+  chat.msgs.push({ role: "user", content: text, ts: Date.now(), ...(sug ? { suggest: sug } : {}), ...(ev ? { event: ev } : {}) });
+  db.setKV("lastActive", Date.now());
   await saveChat(); renderChat();
   const ok = await ensureModel((s) => setStatus(s, "busy"));
   if (!ok) { noteInChat("No brain loaded yet. Open settings (gear, top right) and tap “Download &amp; start”."); return; }
@@ -556,7 +618,8 @@ function showCall(incoming, line) {
 }
 function openIncoming(line, mode = "") {
   if (call.on) return;
-  call.mode = mode;
+  call.mode = mode; call.context = "";
+  if (!mode && S.proactive) { const o = callOpener(moments(proactiveCtx()), S.user); line = o.line; call.context = o.context; }
   call.line = line || (mode === "briefing" ? "Good morning! Ready for your briefing?" : "Hey, got a minute? I wanted to check in.");
   showCall(true, call.line);
   audioUnlock();
@@ -571,7 +634,7 @@ async function startCall(opening, mode = "") {
   showCall(false, "");
   call.t0 = Date.now();
   call.timer = setInterval(() => ($("callTime").textContent = fmt(Date.now() - call.t0)), 1000);
-  call.chat = { id: uid(), title: "Voice call · " + new Date().toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }), created: Date.now(), updated: Date.now(), msgs: [] };
+  call.chat = { id: uid(), summary: call.context ? { text: call.context, upto: 0 } : undefined, title: "Voice call · " + new Date().toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }), created: Date.now(), updated: Date.now(), msgs: [] };
   const ready = await ensureModel((s) => ($("callStatus").textContent = s));
   if (!call.on) return;
   if (!ready) {
@@ -593,6 +656,7 @@ async function jarvisSays(text) {
   await voice.say(text);
 }
 async function briefingCall() {
+  briefedOn = dayKey(); db.setKV("briefedOn", briefedOn);
   setCallState("thinking"); $("callStatus").textContent = "Preparing your briefing…";
   const sp = new SentenceSpeaker();
   try {
@@ -681,6 +745,23 @@ function bind() {
   $("chat").addEventListener("click", async (e) => {
     const t = e.target;
     if (t.closest("[data-retry]")) { retryLast(); return; }
+    const nd = t.closest("[data-nudge]");
+    if (nd) { const m = chat.msgs[+nd.dataset.i]; m.card.done = true; await saveChat(); renderChat(); doAction(nd.dataset.nudge); return; }
+    const evb = t.closest("[data-ev]");
+    if (evb) {
+      const m = chat.msgs[+evb.dataset.i];
+      if (evb.dataset.ev === "yes" && m.event) { await addEvent(m.event.title, m.event.date); }
+      delete m.event; await saveChat(); renderChat(); return;
+    }
+    const fl = t.closest("[data-follow]");
+    if (fl) {
+      const i = +fl.dataset.follow, m = chat.msgs[i], u = chat.msgs[i - 1];
+      if (m.followed) return;
+      const due = new Date(); due.setDate(due.getDate() + 1); due.setHours(7, 0, 0, 0);
+      followups.push({ id: uid(), topic: u.content.replace(/\s+/g, " ").slice(0, 90), due: due.toISOString(), done: false });
+      await db.setKV("followups", followups.slice(-60));
+      m.followed = true; await saveChat(); fl.textContent = "I'll quiz you tomorrow"; return;
+    }
     const sg = t.closest("[data-sug]");
     if (sg) {
       const m = chat.msgs[+sg.dataset.i];
@@ -775,6 +856,9 @@ function bind() {
   $("todayBody").addEventListener("click", (e) => {
     const g = e.target.closest("[data-goal]");
     if (g) { stats.goal = Math.max(5, Math.min(200, stats.goal + +g.dataset.goal)); openToday(); return; }
+    const tn = e.target.closest("[data-tnudge]");
+    if (tn) { $("today").hidden = true; doAction(tn.dataset.tnudge); return; }
+    if (e.target.closest("#tAddEv")) { $("today").hidden = true; openSheet("you"); setTimeout(() => $("evTitle").focus(), 300); return; }
     const a = e.target.closest("[data-act]"); if (!a) return;
     const act = a.dataset.act;
     if (act === "chat") { $("today").hidden = true; return; }
@@ -848,6 +932,19 @@ function bind() {
     if (llm.loadedId) { const id = llm.loadedId; await llm.reset(); $("progText").textContent = "Restarting the brain with the new memory setting…"; loadModel(id); }
   });
   $("styleIn").addEventListener("change", () => { S.style = $("styleIn").value; saveS(); });
+  $("proIn").addEventListener("change", () => { S.proactive = $("proIn").checked; saveS(); });
+  $("evForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const t = $("evTitle").value.trim(), d = $("evDate").value;
+    if (!t || !d) return;
+    await addEvent(t, new Date(d + "T00:00:00").toISOString());
+    $("evTitle").value = ""; $("evDate").value = "";
+  });
+  $("evList").addEventListener("click", async (e) => { const b = e.target.closest("[data-delev]"); if (b) { events = events.filter((x) => x.id !== b.dataset.delev); await db.setKV("events", events); renderEvents(); } });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) { db.setKV("lastActive", Date.now()); return; }
+    setTimeout(() => runProactive("return"), 800);
+  });
   $("delBtn").addEventListener("click", () => twoTap($("delBtn"), "Tap again to remove", async () => {
     try { await llm.remove(S.model); markCached(S.model, false); if (!llm.loadedId) setStatus("No model yet", ""); $("progText").textContent = "Removed from this phone."; $("bar").style.width = "0"; }
     catch (e) { $("progText").textContent = "Couldn't remove: " + (e.message || e); }
@@ -976,6 +1073,9 @@ function handleURL(href = location.href) {
   if (u.searchParams.get("call") === "1") {
     openIncoming(u.searchParams.get("line") || "", u.searchParams.get("mode") || "");
     history.replaceState(null, "", u.pathname);
+  } else if (u.searchParams.get("nudge") === "1") {
+    history.replaceState(null, "", u.pathname);
+    setTimeout(() => runProactive("push"), 600);
   }
 }
 
@@ -997,6 +1097,9 @@ async function start() {
   [chats, docs, memories, notes] = await Promise.all([db.all("chats"), db.all("docs"), db.all("memories"), db.all("notes")]);
   memories.sort((a, b) => a.created - b.created); notes.sort((a, b) => b.created - a.created);
   timers = (await db.getKV("timers", [])) || [];
+  events = (await db.getKV("events", [])) || []; events.sort((a, b) => new Date(a.date) - new Date(b.date)); followups = (await db.getKV("followups", [])) || []; nudged = (await db.getKV("nudged", [])) || [];
+  lastActiveBefore = (await db.getKV("lastActive", 0)) || 0; lastNudgeAt = (await db.getKV("lastNudgeAt", 0)) || 0; briefedOn = (await db.getKV("briefedOn", "")) || "";
+  db.setKV("lastActive", Date.now());
   pushInfo = await db.getKV("push", null);
   chats.sort((a, b) => b.updated - a.updated);
   const cur = await db.getKV("current", "");
@@ -1004,14 +1107,14 @@ async function start() {
   if (!chat) await newChat();
 
   voice.voiceURI = S.voice; voice.rate = S.rate || 1.02; voice.lang = LANG[S.lang] || "en";
-  llm.lowMemory = !!S.lowMem; $("lowMemIn").checked = !!S.lowMem; $("styleIn").value = S.style || "balanced";
+  llm.lowMemory = !!S.lowMem; $("lowMemIn").checked = !!S.lowMem; $("styleIn").value = S.style || "balanced"; $("proIn").checked = S.proactive !== false;
   $("langIn").value = S.lang || "English";
   $("nameIn").value = S.name; $("aboutIn").value = S.about; $("speakIn").checked = !!S.speak; $("rateIn").value = String(voice.rate);
   $("webIn").checked = !!S.web; $("tavilyIn").value = S.tavily || "";
   $("sugs").innerHTML = [["Brief me"], ["Explain a topic simply"], ["Quiz me", "Quiz me with 3 multiple-choice questions on "], ["Remind me…", "Remind me to "], ["Study"]]
     .map(([l, f]) => `<button class="sug"${f ? ` data-fill="${esc(f)}"` : ""}>${esc(l)}</button>`).join("");
   document.querySelector(".call .orb svg").innerHTML = document.querySelector(".empty .orb svg").innerHTML.replace(/\bg1\b/g, "cg1").replace(/\bg2\b/g, "cg2");
-  applyName(); renderChat(); renderChatList(); renderDocs(); renderMemories(); renderNotes(); renderPills(); renderTimers(); showPush();
+  applyName(); renderChat(); renderChatList(); renderDocs(); renderMemories(); renderNotes(); renderPills(); renderTimers(); showPush(); renderEvents();
   if (voice.canSpeak) { fillVoices(); speechSynthesis.addEventListener?.("voiceschanged", fillVoices); }
   if (!pushSupported()) $("callMsg").textContent = "Notifications need the app opened from its Home Screen icon (iOS 16.4 or newer).";
   await stats.load();
@@ -1043,6 +1146,7 @@ async function start() {
     if (!(await db.getKV("onboarded", false))) startOnboarding();
     else if (seenVer !== CONFIG.VERSION) showWhatsNew();
     else if ((await db.getKV("todaySeen", "")) !== dayKey() && !new URL(location.href).searchParams.get("call") && $("call").hidden) openToday();
+    setTimeout(() => runProactive("open"), 1200);
   });
 }
 start();

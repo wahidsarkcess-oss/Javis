@@ -160,6 +160,12 @@
     <p class="hint" id="langHint"></p>
     <label class="f" for="aboutIn">About you</label>
     <textarea class="field" id="aboutIn" placeholder="e.g. My name is Sam. I study nursing. Keep answers short."></textarea>
+    <h3>Proactive</h3>
+    <div class="toggle"><span>Let your assistant start conversations</span><input type="checkbox" id="proIn"></div>
+    <p class="hint">When you open the app, it brings up what matters: exam countdowns, cards due, your streak, follow-up quizzes and upcoming reminders. At most once every 2 hours.</p>
+    <h3>Exams &amp; deadlines</h3>
+    <form class="row" id="evForm"><input class="field" id="evTitle" placeholder="e.g. Pharmacology exam" style="flex:2"><input class="field" id="evDate" type="date" style="flex:1.2"><button class="btn">Add</button></form>
+    <ul class="list" id="evList"></ul>
     <h3>Memory</h3>
     <p class="hint">Facts your assistant remembers in every chat. Say “remember that…” in a chat, tap Remember under your message, or add one here.</p>
     <form class="row" id="memForm"><input class="field" id="memIn" placeholder="e.g. My exam is on 12 January" style="flex:1"><button class="btn">Add</button></form>
