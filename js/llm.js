@@ -11,13 +11,20 @@ export const CANDIDATES = [
   { base: "Llama-3.2-3B-Instruct", name: "Llama 3.2 3B", tag: "Pro iPhones", note: "Most capable. May be closed by iOS on phones with less memory." },
 ];
 
+const CRASH_KEY = "nh-loading";
+const isGpuLoss = (e) => /device (?:was )?lost|GPUDevice|DXGI|gpu.*(?:lost|reset)|Instance reference no longer exists/i.test(String(e?.message || e));
+
 export const llm = {
   lib: null,
   engine: null,
   loadedId: "",
   ctx: 4096,
+  lowMemory: false,
   available: [],
   loading: null,
+  crashedId: "",
+  lastSpeed: 0,
+  queue: Promise.resolve(),
 
   async gpu() {
     if (!("gpu" in navigator)) return { ok: false };
@@ -28,6 +35,8 @@ export const llm = {
   },
 
   async init() {
+    // If the last load never finished, iOS probably closed the app for using too much memory.
+    try { this.crashedId = localStorage.getItem(CRASH_KEY) || ""; localStorage.removeItem(CRASH_KEY); } catch {}
     const g = await this.gpu();
     if (!g.ok) return { ok: false, reason: "gpu" };
     try { this.lib = await import(LIB); } catch { return { ok: false, reason: "offline" }; }
@@ -44,18 +53,20 @@ export const llm = {
   },
 
   cached(id) { return this.lib ? this.lib.hasModelInCache(id).catch(() => false) : Promise.resolve(false); },
+  smaller(id) { const i = this.available.findIndex((m) => m.id === id); return i > 0 ? this.available[i - 1] : null; },
 
   load(id, onProgress) {
     if (this.loadedId === id) return Promise.resolve();
     if (this.loading) return this.loading;
     const m = this.available.find((x) => x.id === id);
-    this.ctx = m && m.mb > 3000 ? 2048 : 4096;
+    this.ctx = this.lowMemory ? 2048 : m && m.mb > 3000 ? 2048 : 4096;
     const opts = { context_window_size: this.ctx };
     const cb = (r) => onProgress && onProgress(r);
     this.loading = (async () => {
       let lock = null;
       try { lock = await navigator.wakeLock?.request("screen"); } catch {}
       try { await navigator.storage?.persist?.(); } catch {}
+      try { localStorage.setItem(CRASH_KEY, id); } catch {}
       try {
         if (!this.engine) {
           const worker = new Worker(new URL("../worker.js", import.meta.url), { type: "module" });
@@ -65,6 +76,10 @@ export const llm = {
           await this.engine.reload(id, opts);
         }
         this.loadedId = id;
+        try { localStorage.removeItem(CRASH_KEY); } catch {}
+      } catch (e) {
+        try { localStorage.removeItem(CRASH_KEY); } catch {}
+        throw e;
       } finally {
         this.loading = null;
         try { await lock?.release(); } catch {}
@@ -73,32 +88,71 @@ export const llm = {
     return this.loading;
   },
 
+  // First reply is slow while the phone compiles the AI's GPU code; do it up front.
+  warmUp() {
+    return this.run(async () => {
+      try {
+        await this.engine.chat.completions.create({ messages: [{ role: "user", content: "Hi" }], max_tokens: 1, temperature: 0 });
+        await this.engine.resetChat?.();
+      } catch {}
+    });
+  },
+
   async remove(id) {
     if (this.loadedId === id && this.engine) { await this.engine.unload(); this.loadedId = ""; }
     await this.lib.deleteModelAllInfoInCache(id);
   },
 
+  // If the graphics chip resets (iOS can do this in the background), start fresh next time.
+  async reset() {
+    try { await this.engine?.unload(); } catch {}
+    this.engine = null; this.loadedId = "";
+  },
+
   stop() { try { this.engine?.interruptGenerate(); } catch {} },
 
+  // One request at a time; the engine can't do two at once.
+  run(fn) {
+    const p = this.queue.then(fn, fn);
+    this.queue = p.catch(() => {});
+    return p;
+  },
+
   // Streams a reply. onText receives the cleaned text so far.
-  async chat(messages, onText, { maxTokens = 640, temperature = 0.7 } = {}) {
-    const stream = await this.engine.chat.completions.create({ messages, stream: true, temperature, max_tokens: maxTokens });
-    let raw = "";
-    for await (const chunk of stream) {
-      raw += chunk.choices?.[0]?.delta?.content || "";
-      onText && onText(clean(raw), raw);
-    }
-    return clean(raw);
+  chat(messages, onText, { maxTokens = 640, temperature = 0.7 } = {}) {
+    return this.run(async () => {
+      let raw = "";
+      try {
+        const base = { messages, stream: true, temperature, max_tokens: maxTokens };
+        let stream;
+        try {
+          stream = await this.engine.chat.completions.create(this.noExtras ? base : { ...base, repetition_penalty: 1.08, stream_options: { include_usage: true } });
+        } catch (e) {
+          if (this.noExtras || !/penalty|stream_options|usage|not supported|unsupported|invalid/i.test(String(e?.message || e))) throw e;
+          this.noExtras = true; // older engine: retry with plain settings
+          stream = await this.engine.chat.completions.create(base);
+        }
+        for await (const chunk of stream) {
+          raw += chunk.choices?.[0]?.delta?.content || "";
+          if (chunk.usage?.extra?.decode_tokens_per_s) this.lastSpeed = chunk.usage.extra.decode_tokens_per_s;
+          onText && onText(clean(raw), raw);
+        }
+      } catch (e) {
+        if (isGpuLoss(e)) { await this.reset(); throw new Error("The AI was interrupted by the phone. Send your message again to restart it."); }
+        throw e;
+      }
+      return clean(raw);
+    });
   },
 };
 
 // Hide Qwen3-style hidden reasoning.
 export const clean = (t) => t.replace(/<think>[\s\S]*?(<\/think>|$)/g, "").trim();
 
-// Rough token estimate (about 4 characters per token for English).
+// Rough token estimate (about 3.6 characters per token for English).
 export const tok = (s) => Math.ceil((s || "").length / 3.6);
 
-// Fit system prompt + sources + as much recent history as the context allows.
+// Fit system prompt + as much recent history as the context allows.
 export function buildMessages(system, history, ctx, reserve = 700) {
   let budget = ctx - reserve - tok(system);
   const out = [];

@@ -76,33 +76,92 @@ export function chunk(text, size = 900, overlap = 150) {
   return chunks;
 }
 
-const STOP = new Set("a an the and or but if of to in on at by for with from as is are was were be been being it its this that these those what which who whom how why when where do does did can could should would will shall may might must i me my we our you your he she they them his her their not no yes about into than then so such there here also just any all some more most very".split(" "));
-const words = (s) => (s.toLowerCase().match(/[a-z0-9À-ɏ]+/g) || []).filter((w) => w.length > 1 && !STOP.has(w)).map(stem);
-function stem(w) { return w.length > 4 ? w.replace(/(ing|edly|ed|ies|es|s|ly)$/, "") : w; }
+const STOP = new Set("a an the and or but if of to in on at by for with from as is are was were be been being it its this that these those what which who whom how why when where do does did can could should would will shall may might must i me my we our you your he she they them his her their not no yes about into than then so such there here also just any all some more most very please tell explain give list describe".split(" "));
 
-// BM25 keyword search across every chunk of every file.
-export function search(docs, query, k = 4) {
-  const q = [...new Set(words(query))];
+// Nursing abbreviations ↔ full terms, so "BP" finds "blood pressure" and the other way round.
+const ABBR = {
+  bp: "blood pressure", hr: "heart rate", rr: "respiratory rate", temp: "temperature", spo2: "oxygen saturation", gcs: "glasgow coma scale",
+  mi: "myocardial infarction", tb: "tuberculosis", pph: "postpartum haemorrhage", dka: "diabetic ketoacidosis", copd: "chronic obstructive pulmonary disease",
+  uti: "urinary tract infection", iv: "intravenous", im: "intramuscular", sc: "subcutaneous", po: "by mouth", ecg: "electrocardiogram",
+  anc: "antenatal care", pnc: "postnatal care", ors: "oral rehydration salts", ppe: "personal protective equipment", dvt: "deep vein thrombosis",
+  pe: "pulmonary embolism", ckd: "chronic kidney disease", hb: "haemoglobin", htn: "hypertension", dm: "diabetes mellitus", cva: "stroke",
+  sob: "shortness of breath", nbm: "nil by mouth", npo: "nil by mouth", ift: "intravenous fluid therapy", hiv: "human immunodeficiency virus",
+  art: "antiretroviral therapy", act: "artemisinin combination therapy", rdt: "rapid diagnostic test", epi: "expanded programme on immunisation",
+  imci: "integrated management of childhood illness", sam: "severe acute malnutrition", muac: "mid upper arm circumference", ncd: "non communicable disease",
+  bmi: "body mass index", fbc: "full blood count", lft: "liver function test", rft: "renal function test", nsaid: "non steroidal anti inflammatory",
+};
+const REV = Object.fromEntries(Object.entries(ABBR).map(([k, v]) => [v, k]));
+
+// British/American spelling and simple word endings, applied to both sides.
+function norm(w) {
+  w = w.replace(/ae/g, "e").replace(/oe/g, "e").replace(/isation/g, "ization").replace(/ise$/, "ize");
+  return w.length > 4 ? w.replace(/(ing|edly|ed|ies|es|s|ly)$/, "") : w;
+}
+const rawWords = (s) => s.toLowerCase().match(/[a-z0-9À-ɏ]+/g) || [];
+const words = (s) => rawWords(s).filter((w) => w.length > 1 && !STOP.has(w)).map(norm);
+
+export function expandQuery(query) {
+  const low = " " + query.toLowerCase().replace(/[^a-z0-9 ]/g, " ") + " ";
+  let extra = "";
+  for (const w of rawWords(query)) if (ABBR[w]) extra += " " + ABBR[w];
+  for (const [full, ab] of Object.entries(REV)) if (low.includes(" " + full + " ")) extra += " " + ab;
+  return query + extra;
+}
+
+// If the question names a file ("in my pharmacology notes"), search only that file.
+export function targetDocs(docs, query) {
+  const q = rawWords(query).filter((w) => w.length > 3 && !STOP.has(w));
+  const hit = docs.filter((d) => {
+    const n = rawWords(d.name.replace(/\.[a-z0-9]+$/i, ""));
+    return n.some((w) => w.length > 3 && q.includes(w) && !["notes", "file", "document", "lecture", "slides"].includes(w));
+  });
+  return hit.length ? hit : docs;
+}
+
+// BM25 keyword search with a bonus for words appearing side by side, plus the next
+// chunk for context. Returns the best k excerpts.
+export function search(allDocs, query, k = 4) {
+  const docs = targetDocs(allDocs, query);
+  const qWords = words(expandQuery(query));
+  const q = [...new Set(qWords)];
   if (!q.length) return [];
   const items = [];
-  for (const d of docs) for (const c of d.chunks) items.push({ doc: d, c, w: words(c.text) });
+  for (const d of docs) d.chunks.forEach((c, idx) => items.push({ doc: d, c, idx, w: words(c.text) }));
   if (!items.length) return [];
   const N = items.length;
   const avg = items.reduce((a, b) => a + b.w.length, 0) / N || 1;
   const df = {};
   for (const t of q) df[t] = items.filter((it) => it.w.includes(t)).length;
+  const pairs = [];
+  for (let i = 0; i < qWords.length - 1; i++) pairs.push(qWords[i] + " " + qWords[i + 1]);
   const k1 = 1.4, b = 0.75;
   const scored = items.map((it) => {
     let s = 0;
     const len = it.w.length || 1;
     for (const t of q) {
       if (!df[t]) continue;
-      const tf = it.w.reduce((a, w) => a + (w === t), 0);
+      let tf = 0; for (const w of it.w) if (w === t) tf++;
       if (!tf) continue;
       const idf = Math.log(1 + (N - df[t] + 0.5) / (df[t] + 0.5));
       s += idf * (tf * (k1 + 1)) / (tf + k1 * (1 - b + b * len / avg));
     }
+    if (s > 0 && pairs.length) {
+      const joined = " " + it.w.join(" ") + " ";
+      for (const p of pairs) if (joined.includes(" " + p + " ")) s += 0.6;
+    }
     return { ...it, s };
   }).filter((x) => x.s > 0).sort((a, b) => b.s - a.s);
-  return scored.slice(0, k).map((x) => ({ name: x.doc.name, page: x.c.page, text: x.c.text, score: x.s }));
+  return scored.slice(0, k).map((x) => ({
+    name: x.doc.name, page: x.c.page, text: x.c.text, score: x.s,
+    next: x.doc.chunks[x.idx + 1] ? x.doc.chunks[x.idx + 1].text.slice(0, 400) : "",
+  }));
+}
+
+// Group a file's text into parts that fit the AI's memory, for summaries.
+export function parts(doc, size = 2400, max = 8) {
+  const all = doc.chunks.map((c) => c.text).join("\n\n");
+  const out = [];
+  const step = Math.max(size, Math.ceil(all.length / max));
+  for (let i = 0; i < all.length && out.length < max; i += step) out.push(all.slice(i, i + Math.min(step, size)));
+  return out;
 }

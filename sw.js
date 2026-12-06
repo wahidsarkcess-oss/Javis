@@ -1,6 +1,6 @@
 // Keeps the app available offline and receives "Jarvis is calling" notifications.
 // AI model files are cached separately by WebLLM and pass straight through.
-const SHELL = "jarvis-shell-v6";
+const SHELL = "jarvis-shell-v7";
 const FILES = [
   "./", "./index.html", "./app.css", "./worker.js", "./manifest.webmanifest",
   "./icon-192.png", "./icon-512.png", "./apple-touch-icon.png",

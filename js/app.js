@@ -1,6 +1,6 @@
 import { db, uid } from "./db.js";
-import { llm, buildMessages } from "./llm.js";
-import { extractText, chunk, search as searchDocs } from "./docs.js";
+import { llm, buildMessages, tok } from "./llm.js";
+import { extractText, chunk, search as searchDocs, parts as docParts, targetDocs } from "./docs.js";
 import { detect, icsURL, localInput, suggestMemory } from "./tools.js";
 import { webSearch, wantsWeb } from "./web.js";
 import { voice, SentenceSpeaker } from "./voice.js";
@@ -26,7 +26,8 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const X = '<svg><use href="#i-x"/></svg>';
 
 // ---------------- state ----------------
-const S = { name: CONFIG.ASSISTANT_DEFAULT, about: "", speak: false, voice: "", rate: 1.02, model: "", web: false, tavily: "", useFiles: true, lang: "English", user: "", theme: "auto", accent: "#4c8dff", lock: { on: false, after: 60 } };
+const S = { name: CONFIG.ASSISTANT_DEFAULT, about: "", speak: false, voice: "", rate: 1.02, model: "", web: false, tavily: "", useFiles: true, lang: "English", user: "", theme: "auto", accent: "#4c8dff", lock: { on: false, after: 60 }, style: "balanced", lowMem: false };
+const STYLES = { short: ["Keep answers brief: 1–4 sentences unless the user asks for more.", 300], balanced: ["Be clear and concise; use short paragraphs or bullet lists when helpful.", 640], detailed: ["Give thorough, well-structured answers with headings or bullet points where useful.", 1000] };
 const ACCENTS = [["#4c8dff", "Blue"], ["#0fb5a6", "Teal"], ["#7c5cff", "Violet"], ["#f0506e", "Rose"], ["#f2a20c", "Amber"], ["#6b7a90", "Slate"]];
 let chats = [], chat = null, docs = [], memories = [], notes = [], timers = [];
 let busy = false, webNext = false, pushInfo = null, study = null, exam = null, calc = null, pendingRestore = null, lockUI = null, writing = null, premium = null;
@@ -114,7 +115,7 @@ function bubble(m, i) {
     ? `<div class="suggest">Remember <q>${esc(m.suggest)}</q>? <button class="mini" data-sug="yes" data-i="${i}">Yes</button><button class="mini" data-sug="no" data-i="${i}">No</button></div>`
     : `<div class="urow"><button class="mini" data-remember="${i}">Remember</button></div>`);
   const srcs = (m.sources || []).map((s, k) => s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener">[${k + 1}] ${esc(s.title)}</a>` : `<span>${esc(s.name)}${s.page ? " · p." + esc(s.page) : ""}</span>`).join("");
-  return `<div class="msg bot">${md(m.card?.kind === "ocr" ? m.content.split("\n\n")[0] : m.content)}${m.card ? cardHTML(m, i) : ""}${srcs ? `<div class="srcs">${srcs}</div>` : ""}<div class="meta"><button class="mini" data-copy="${i}">Copy</button><button class="mini" data-say="${i}">Speak</button></div></div>`;
+  return `<div class="msg bot">${md(m.card?.kind === "ocr" ? m.content.split("\n\n")[0] : m.content)}${m.card ? cardHTML(m, i) : ""}${srcs ? `<div class="srcs">${srcs}</div>` : ""}<div class="meta"><button class="mini" data-copy="${i}">Copy</button><button class="mini" data-say="${i}">Speak</button>${chat && i === chat.msgs.length - 1 && i > 0 && chat.msgs[i - 1].role === "user" && !m.card ? `<button class="mini" data-retry>Retry</button>` : ""}</div></div>`;
 }
 function renderChat() {
   const el = $("chat");
@@ -132,24 +133,27 @@ async function botSay(content, extra = {}) {
 }
 
 // ---------------- prompt ----------------
-function systemPrompt({ sourcesText = "", sourceKind = "", voiceMode = false } = {}) {
-  const now = new Date();
-  const when = now.toLocaleString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" });
+// Kept identical between messages (date only, no clock time, no search results) so the
+// engine can reuse work from the previous turn and answer faster.
+function systemPrompt({ voiceMode = false, summary = "" } = {}) {
+  const today = new Date().toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" });
   const n = S.name.trim() || ASST;
-  let p = `You are ${n}, a capable, warm personal assistant running privately on the user's iPhone. It is ${when}.`;
-  p += voiceMode ? " You are on a live voice call: reply in one to three short, natural spoken sentences. No lists, headings, emojis or Markdown." : " Be clear and concise; use short paragraphs or bullet lists and simple Markdown when helpful.";
+  let p = `You are ${n}, a capable, warm personal assistant running privately on the user's phone. Today is ${today}.`;
+  p += voiceMode ? " You are on a live voice call: reply in one to three short, natural spoken sentences. No lists, headings, emojis or Markdown." : " " + (STYLES[S.style] || STYLES.balanced)[0] + " Use simple Markdown.";
   p += " If you don't know something, say so instead of guessing.";
-  p += ` The app has built-in tools the user can trigger by typing: "remind me to … at 5pm", "set a timer for 10 minutes", "note: …", "remember that …", "what do you remember about me". If the user asks for one of these, tell them the exact phrase to type. You cannot send messages, make phone calls or open other apps.`;
+  p += ` App tools the user can type: "remind me to … at 5pm", "set a timer for 10 minutes", "note: …", "remember that …". Point them to these when relevant. You can't send messages, call or open other apps.`;
   if (S.user) p += ` The user's name is ${S.user}.`;
   if (S.lang && S.lang !== "English") p += ` Always reply in ${S.lang}${S.lang === "Twi" ? " (Akan)" : ""}. If you don't know a word in ${S.lang}, use a simple English word instead.`;
   if (S.about.trim()) p += `\n\nAbout the user: ${S.about.trim()}`;
   if (memories.length) p += "\n\nThings the user asked you to remember:\n" + memories.slice(-20).map((m) => "- " + m.text).join("\n");
-  if (sourcesText) {
-    p += sourceKind === "web"
-      ? "\n\nWeb search results (use them to answer and cite like [1], [2]; if they don't answer the question, say so):\n" + sourcesText
-      : "\n\nExcerpts from the user's files (answer from these when relevant and name the file; if they don't contain the answer, say so):\n" + sourcesText;
-  }
+  if (summary) p += "\n\nSummary of the earlier part of this conversation:\n" + summary;
   return p;
+}
+function withSources(text, src) {
+  if (!src.text) return text;
+  return src.kind === "web"
+    ? `Web search results:\n${src.text}\n\nUsing these results (cite like [1], [2]; say so if they don't answer it), reply to: ${text}`
+    : `Excerpts from my files:\n${src.text}\n\nAnswer from these excerpts when relevant and name the file. If they don't contain the answer, say so. My message: ${text}`;
 }
 
 // ---------------- model ----------------
@@ -171,6 +175,8 @@ async function loadModel(id, extra) {
       $("bar").style.width = pct + "%"; $("progText").textContent = r.text || "";
       setStatus(`Loading ${pct}%`, "busy");
     });
+    setStatus("Warming up…", "busy");
+    await llm.warmUp();
     setStatus(m ? m.name : "Ready", "on");
     $("progText").textContent = "Ready. Works offline from now on."; $("bar").style.width = "100%";
     $("helloSub").textContent = "Ready. Ask me anything, or tap + for tools.";
@@ -198,6 +204,13 @@ async function initModels() {
   if (!llm.available.some((m) => m.id === S.model)) S.model = (llm.available.find((m) => m.rec) || llm.available[0]).id;
   const cached = await Promise.all(llm.available.map((m) => llm.cached(m.id)));
   $("models").innerHTML = llm.available.map((m, i) => `<label class="model${cached[i] ? " cached" : ""}"><input type="radio" name="model" value="${esc(m.id)}" ${m.id === S.model ? "checked" : ""}><b>${esc(m.name)}</b><span class="tag${m.rec ? " rec" : ""}">${esc(m.tag)}</span><small>${esc(m.note)}${m.mb ? ` Needs about ${(m.mb / 1024).toFixed(1)} GB of memory.` : ""}</small></label>`).join("");
+  if (llm.crashedId) {
+    const bad = llm.available.find((m) => m.id === llm.crashedId), smaller = llm.smaller(llm.crashedId);
+    const msg = `Last time, iOS closed the app while loading ${bad ? bad.name : "the brain"}, probably because it ran out of memory. ${smaller ? `Try ${smaller.name}, or ` : "Try "}turn on Low-memory mode below, close other apps, then tap Download & start.`;
+    $("progText").textContent = msg; $("helloSub").textContent = "The brain didn't finish loading last time. Open settings for tips.";
+    setStatus("Needs attention", "");
+    return;
+  }
   if (cached[llm.available.findIndex((m) => m.id === S.model)]) loadModel(S.model);
   else { setStatus("No model yet", ""); $("helloSub").textContent = "Your chats never leave this iPhone. Open settings to download a brain for me."; }
 }
@@ -223,7 +236,7 @@ async function gatherSources(text) {
       out.kind = "files";
       const seen = new Set();
       out.list = hits.filter((h) => { const k = h.name + h.page; if (seen.has(k)) return false; seen.add(k); return true; }).map((h) => ({ name: h.name, page: h.page }));
-      out.text = hits.map((h) => `From "${h.name}"${h.page ? ` (page ${h.page})` : ""}:\n${h.text.slice(0, big ? 1000 : 600)}`).join("\n\n");
+      out.text = hits.map((h, i) => `From "${h.name}"${h.page ? ` (page ${h.page})` : ""}:\n${h.text.slice(0, big ? 1000 : 600)}${big && i < 2 && h.next ? "\n" + h.next : ""}`).join("\n\n");
       out.status = out.status || "Used your files";
     }
   }
@@ -232,11 +245,79 @@ async function gatherSources(text) {
 
 async function generate(c, text, { voiceMode = false, onText } = {}) {
   const src = await gatherSources(text);
-  const system = systemPrompt({ sourcesText: src.text, sourceKind: src.kind, voiceMode });
-  const history = c.msgs.filter((m) => m.content).map((m) => ({ role: m.role, content: m.content }));
-  const messages = buildMessages(system, history, llm.ctx, voiceMode ? 320 : 700);
-  const reply = await llm.chat(messages, onText, { maxTokens: voiceMode ? 220 : 640 });
+  const system = systemPrompt({ voiceMode, summary: c.summary?.text || "" });
+  const from = c.summary?.upto || 0;
+  const history = c.msgs.slice(from).filter((m) => m.content && (m.role === "user" || m.role === "assistant")).map((m) => ({ role: m.role, content: m.content }));
+  const last = history[history.length - 1];
+  if (last && last.role === "user") last.content = withSources(last.content, src);
+  const maxTokens = voiceMode ? 220 : (STYLES[S.style] || STYLES.balanced)[1];
+  const messages = buildMessages(system, history, llm.ctx, maxTokens + 80);
+  const reply = await llm.chat(messages, onText, { maxTokens });
+  showSpeed();
+  setTimeout(() => maybeSummarize(c), 400);
   return { reply: reply || "…", src };
+}
+
+// "Summarise my pharmacology notes" → read the whole file in parts, then combine.
+function summariseRequest(text) {
+  if (!docs.length) return null;
+  const m = text.match(/^(?:please\s+)?(?:summari[sz]e|give me (?:a )?summary of|key points (?:of|from|in)|main points (?:of|from|in))\b\s*(.*)$/i);
+  if (!m) return null;
+  const rest = m[1] || "";
+  const t = targetDocs(docs, rest);
+  if (t.length === 1) return t[0];
+  if (/\b(?:my|the|this) (?:file|document|notes|pdf)\b/i.test(rest) || !rest.trim()) return docs.at(-1);
+  return t.length < docs.length ? t[0] : null;
+}
+async function summariseFile(c, doc) {
+  busy = true; setGen(true);
+  const div = document.createElement("div");
+  div.className = "msg bot typing";
+  $("chat").appendChild(div); $("chat").scrollTop = $("chat").scrollHeight;
+  try {
+    const ps = docParts(doc, llm.ctx >= 4096 ? 2400 : 1200, 8);
+    const notes = [];
+    for (let i = 0; i < ps.length; i++) {
+      div.innerHTML = `<p class="hint">Reading “${esc(doc.name)}”: part ${i + 1} of ${ps.length}…</p>`;
+      const n = await llm.chat([{ role: "system", content: "You summarise study material accurately." }, { role: "user", content: `List the key facts in this part of "${doc.name}" as 3–6 short bullet points. Only use facts from the text.\n\n${ps[i]}` }], null, { maxTokens: 220, temperature: 0.2 });
+      notes.push(n);
+    }
+    const reply = await llm.chat([{ role: "system", content: systemPrompt() }, { role: "user", content: `Combine these notes into one clear summary of "${doc.name}" with a one-line overview, then the key points as bullets grouped under short headings. Don't add facts that aren't in the notes.\n\n${notes.join("\n\n")}` }],
+      (t) => { div.innerHTML = md(t) + '<span class="tail"></span>'; }, { maxTokens: 700, temperature: 0.3 });
+    c.msgs.push({ role: "assistant", content: reply || "…", ts: Date.now(), sources: [{ name: doc.name, page: "" }] });
+    await saveChat(c);
+    if (S.speak) voice.speak(reply);
+  } catch (e) {
+    c.msgs.push({ role: "assistant", content: "_Couldn't summarise the file: " + (e.message || e) + "_", ts: Date.now() });
+    await saveChat(c);
+  } finally { busy = false; setGen(false); if (chat === c) renderChat(); }
+}
+
+// Long chats: fold older messages into a short running summary so nothing important is lost.
+async function maybeSummarize(c) {
+  if (busy || !llm.loadedId) return;
+  const from = c.summary?.upto || 0;
+  const msgs = c.msgs.slice(from).filter((m) => m.content);
+  const used = msgs.reduce((a, m) => a + tok(m.content), 0);
+  if (used < llm.ctx * 0.5 || msgs.length < 10) return;
+  const keep = 6;
+  const cut = c.msgs.length - keep;
+  const older = c.msgs.slice(from, cut).filter((m) => m.content && (m.role === "user" || m.role === "assistant"));
+  if (older.length < 4) return;
+  const transcript = older.map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${m.content.slice(0, 600)}`).join("\n");
+  const prev = c.summary?.text ? `Earlier summary: ${c.summary.text}\n\n` : "";
+  try {
+    const text = await llm.chat([
+      { role: "system", content: "You write compact conversation summaries." },
+      { role: "user", content: `${prev}Summarise this conversation in under 120 words. Keep facts about the user, decisions, names, numbers, dates and open questions.\n\n${transcript.slice(-6000)}` },
+    ], null, { maxTokens: 220, temperature: 0.2 });
+    if (text) { c.summary = { text, upto: cut }; await db.put("chats", c); }
+  } catch {}
+}
+function showSpeed() {
+  if (!llm.lastSpeed) return;
+  const m = llm.available.find((x) => x.id === llm.loadedId);
+  setStatus(`${m ? m.name : "Ready"} · ${Math.round(llm.lastSpeed)} tok/s`, "on");
 }
 
 async function handleTool(it, text) {
@@ -340,11 +421,25 @@ async function send(text) {
   const ok = await ensureModel((s) => setStatus(s, "busy"));
   if (!ok) { noteInChat("No brain loaded yet. Open settings (gear, top right) and tap “Download &amp; start”."); return; }
 
+  await answer(chat, text);
+}
+async function retryLast() {
+  if (busy || !chat) return;
+  const c = chat;
+  if (c.msgs.at(-1)?.role === "assistant") c.msgs.pop();
+  const u = c.msgs.at(-1);
+  if (!u || u.role !== "user") return;
+  await saveChat(c); renderChat();
+  if (!(await ensureModel((s) => setStatus(s, "busy")))) return;
+  await answer(c, u.content);
+}
+async function answer(c, text) {
+  const sum = summariseRequest(text);
+  if (sum) return summariseFile(c, sum);
   busy = true; setGen(true);
   const div = document.createElement("div");
   div.className = "msg bot typing";
   $("chat").appendChild(div); $("chat").scrollTop = $("chat").scrollHeight;
-  const c = chat;
   try {
     const { reply, src } = await generate(c, text, {
       onText: (t) => {
@@ -585,6 +680,7 @@ function bind() {
 
   $("chat").addEventListener("click", async (e) => {
     const t = e.target;
+    if (t.closest("[data-retry]")) { retryLast(); return; }
     const sg = t.closest("[data-sug]");
     if (sg) {
       const m = chat.msgs[+sg.dataset.i];
@@ -747,6 +843,11 @@ function bind() {
   $("tabs").addEventListener("click", (e) => { const b = e.target.closest("[data-tab]"); if (b) showTab(b.dataset.tab); });
   $("models").addEventListener("change", (e) => { if (e.target.name === "model") { S.model = e.target.value; saveS(); } });
   $("loadBtn").addEventListener("click", () => loadModel(S.model));
+  $("lowMemIn").addEventListener("change", async () => {
+    S.lowMem = llm.lowMemory = $("lowMemIn").checked; saveS();
+    if (llm.loadedId) { const id = llm.loadedId; await llm.reset(); $("progText").textContent = "Restarting the brain with the new memory setting…"; loadModel(id); }
+  });
+  $("styleIn").addEventListener("change", () => { S.style = $("styleIn").value; saveS(); });
   $("delBtn").addEventListener("click", () => twoTap($("delBtn"), "Tap again to remove", async () => {
     try { await llm.remove(S.model); markCached(S.model, false); if (!llm.loadedId) setStatus("No model yet", ""); $("progText").textContent = "Removed from this phone."; $("bar").style.width = "0"; }
     catch (e) { $("progText").textContent = "Couldn't remove: " + (e.message || e); }
@@ -903,6 +1004,7 @@ async function start() {
   if (!chat) await newChat();
 
   voice.voiceURI = S.voice; voice.rate = S.rate || 1.02; voice.lang = LANG[S.lang] || "en";
+  llm.lowMemory = !!S.lowMem; $("lowMemIn").checked = !!S.lowMem; $("styleIn").value = S.style || "balanced";
   $("langIn").value = S.lang || "English";
   $("nameIn").value = S.name; $("aboutIn").value = S.about; $("speakIn").checked = !!S.speak; $("rateIn").value = String(voice.rate);
   $("webIn").checked = !!S.web; $("tavilyIn").value = S.tavily || "";
