@@ -3,7 +3,7 @@ export const CONFIG = {
   APP_NAME: "NurseHub AI",
   TAGLINE: "Your private study partner and assistant, on your phone.",
   ASSISTANT_DEFAULT: "Nova", // name new users' assistant starts with (they can rename it)
-  VERSION: "6.2",
+  VERSION: "6.2.1",
 
   // Premium
   PRICE_LIFETIME: "GH₵ 60",
@@ -17,9 +17,8 @@ export const CONFIG = {
 };
 
 export const WHATS_NEW = [
-  "Your assistant is now proactive: when you open the app it brings up what matters most right now",
-  "Exam countdowns: mention “my exam is on 12 January” and tap Yes, or add one in Settings → You",
-  "“Quiz me tomorrow” under any answer: it follows up the next day with a 3-question check",
-  "Check-in calls now open with something personal: your exam, streak or cards due",
-  "Evening study nudge notification (needs calls set up)",
+  "Voice calls no longer hang up on their own: it keeps listening until you speak, and pauses after long silence",
+  "Fixed calls freezing while the assistant was speaking",
+  "Screen stays awake during calls",
+  "Proactive assistant: exam countdowns, follow-up quizzes, personal check-in calls (from 6.2)",
 ];

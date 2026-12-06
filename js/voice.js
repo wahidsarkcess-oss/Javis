@@ -32,11 +32,22 @@ export const voice = {
     synth.cancel();
     return this.say(text);
   },
+  // iOS sometimes never reports that speech finished, which froze calls.
+  // So we also finish once the voice has gone quiet for long enough.
   say(text) {
     if (!synth || !text.trim()) return Promise.resolve();
     return new Promise((res) => {
+      let done = false;
+      const finish = () => { if (!done) { done = true; clearInterval(poll); res(); } };
       const u = this.utter(text);
-      u.onend = res; u.onerror = res;
+      u.onend = finish; u.onerror = finish;
+      const words = text.split(/\s+/).length;
+      const expect = (words * 420) / (this.rate || 1) + 1200;
+      const t0 = Date.now();
+      const poll = setInterval(() => {
+        const t = Date.now() - t0;
+        if ((t > expect && !synth.speaking) || t > expect * 2.5 + 4000) { try { if (t > expect * 2.5 + 4000) synth.cancel(); } catch {} finish(); }
+      }, 300);
       synth.speak(u);
     });
   },

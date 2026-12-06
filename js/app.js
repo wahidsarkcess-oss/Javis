@@ -261,7 +261,7 @@ async function generate(c, text, { voiceMode = false, onText } = {}) {
   const messages = buildMessages(system, history, llm.ctx, maxTokens + 80);
   const reply = await llm.chat(messages, onText, { maxTokens });
   showSpeed();
-  setTimeout(() => maybeSummarize(c), 400);
+  if (!voiceMode && !call.on) setTimeout(() => maybeSummarize(c), 400);
   return { reply: reply || "…", src };
 }
 
@@ -302,7 +302,7 @@ async function summariseFile(c, doc) {
 
 // Long chats: fold older messages into a short running summary so nothing important is lost.
 async function maybeSummarize(c) {
-  if (busy || !llm.loadedId) return;
+  if (busy || call.on || !llm.loadedId) return;
   const from = c.summary?.upto || 0;
   const msgs = c.msgs.slice(from).filter((m) => m.content);
   const used = msgs.reduce((a, m) => a + tok(m.content), 0);
@@ -631,6 +631,7 @@ async function startCall(opening, mode = "") {
   if (call.on) return;
   voice.unlock(); audioUnlock();
   call.on = true; call.paused = false;
+  try { call.wake = await navigator.wakeLock?.request("screen"); } catch {}
   showCall(false, "");
   call.t0 = Date.now();
   call.timer = setInterval(() => ($("callTime").textContent = fmt(Date.now() - call.t0)), 1000);
@@ -666,29 +667,47 @@ async function briefingCall() {
   } catch { await jarvisSays("Good morning! I couldn't put your briefing together, but I'm here if you need me."); }
 }
 function setCallState(s) { document.body.classList.remove("listening", "thinking", "speaking"); if (s) document.body.classList.add(s); }
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Keeps listening until you speak. iPhone's speech recognition often stops on its own
+// after a moment of silence, so it simply restarts; the call never hangs up by itself.
 async function loop() {
-  let empties = 0;
+  let quiet = Date.now(), fails = 0;
   while (call.on) {
-    if (call.paused) { setCallState(""); $("callStatus").textContent = "Paused"; await new Promise((r) => setTimeout(r, 400)); continue; }
+    if (call.paused) { setCallState(""); $("callStatus").textContent = "Paused · tap Resume to talk"; await sleep(400); quiet = Date.now(); continue; }
+    await sleep(350); // let the speaker finish so it doesn't hear itself
+    if (!call.on || call.paused) continue;
     setCallState("listening"); $("callStatus").textContent = "Listening…";
     let heard = "";
-    try { heard = await voice.listen({ onPartial: (t) => ($("callCap").textContent = t) }); }
+    const t0 = Date.now();
+    try { heard = await voice.listen({ onPartial: (t) => ($("callCap").textContent = t) }); fails = 0; }
     catch (e) {
-      $("callType").hidden = false; $("callStatus").textContent = "Mic unavailable, type instead";
-      $("callCap").textContent = e.message === "not-allowed" ? `Allow microphone and speech recognition for ${BRAND} in iPhone Settings.` : "Voice input isn't available here.";
-      setCallState(""); return;
+      fails++;
+      const blocked = /not-allowed|service-not-allowed/.test(e.message);
+      if (blocked || fails >= 4) {
+        $("callType").hidden = false; $("callStatus").textContent = "Mic unavailable, type instead";
+        $("callCap").textContent = blocked ? `Allow microphone and speech recognition for ${BRAND} in iPhone Settings.` : "Voice input keeps failing here. You can type instead.";
+        setCallState(""); return;
+      }
+      await sleep(700 * fails); continue; // brief hiccup: try again
     }
     if (!call.on) break;
     if (call.paused) continue;
-    if (!heard) { if (++empties >= 4) { await jarvisSays("I'll let you go. Talk soon!"); endCall(); break; } continue; }
-    empties = 0;
+    if (!heard) {
+      if (Date.now() - t0 < 1200) await sleep(500); // recogniser stopped instantly: don't spin
+      if (Date.now() - quiet > 90000) { // 90 s of silence: pause instead of hanging up
+        call.paused = true; $("muteCall").classList.add("paused"); $("muteCall").querySelector("span").textContent = "Resume";
+        $("callCap").textContent = "Still there? Tap Resume when you want to keep talking.";
+      }
+      continue;
+    }
     await callTurn(heard);
+    quiet = Date.now();
   }
 }
 async function callTurn(heard) {
   call.chat.msgs.push({ role: "user", content: heard, ts: Date.now() });
   $("callCap").textContent = heard;
-  if (/^(bye|goodbye|end (the )?call|hang up|that'?s all)\b/i.test(heard)) { await jarvisSays("Bye for now!"); endCall(); return; }
+  if (/^(?:ok(?:ay)?[, ]+)?(?:bye|goodbye|bye for now|bye bye|end (?:the )?call|hang up|that'?s all(?: for now)?)[.!\s]*$/i.test(heard.trim())) { await jarvisSays("Bye for now!"); endCall(); return; }
   setCallState("thinking"); $("callStatus").textContent = "Thinking…";
   const sp = new SentenceSpeaker();
   try {
@@ -704,6 +723,7 @@ async function endCall() {
   clearInterval(call.ring); clearInterval(call.timer);
   const was = call.on;
   call.on = false; call.paused = false;
+  try { await call.wake?.release(); } catch {} call.wake = null;
   voice.stopListening(); voice.stop(); llm.stop(); setCallState("");
   $("call").hidden = true;
   if (was && call.chat && call.chat.msgs.some((m) => m.role === "user")) {
