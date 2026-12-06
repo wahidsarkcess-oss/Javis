@@ -13,503 +13,321 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icon-192.png">
-<style>
-/* VOICE: calm, private, quietly capable. IDEA: a pocket instrument — one glowing core that shows what it is doing.
-   PICTURE: the core (layered rings) idles, spins while thinking, swells while listening. COLOUR: near-black / paper white, one electric blue.
-   TYPE: Apple system font, four sizes. LAYOUT: top bar, conversation, composer pinned above the keyboard; settings slide up as a sheet. */
-:root{color-scheme:light dark;--bg:light-dark(#f4f5f7,#0b0d12);--ink:light-dark(#10131a,#e9edf3);--mut:light-dark(#5b6472,#8a93a3);--sur:light-dark(#ffffff,#151922);--sur2:light-dark(#e9ecf1,#1d2230);--line:light-dark(#dde1e8,#252b39);--acc:#4c8dff;--acc2:light-dark(#2f6fe0,#7aaaff);--bad:light-dark(#c62f2f,#ff7a7a)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
-html,body{height:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;overflow:hidden;display:flex;flex-direction:column;height:100dvh}
-button,input,textarea,select{font:inherit;color:inherit}
-button{cursor:pointer}
-:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.btn{min-height:44px;padding:10px 16px;border-radius:12px;border:1px solid var(--line);background:var(--sur);font-weight:600}
-.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}
-.btn:disabled{opacity:.45}
-.btn.bad{color:var(--bad)}
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-</style>
+<link rel="stylesheet" href="app.css">
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/><circle cx="12" cy="12" r="6.5"/></g></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><path d="M6.6 3.5h2.6l1.4 4-2 1.4a12 12 0 0 0 6.5 6.5l1.4-2 4 1.4v2.6a2 2 0 0 1-2.1 2A16.5 16.5 0 0 1 4.6 5.6a2 2 0 0 1 2-2.1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></g></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></g></symbol>
+  <symbol id="i-timer" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9.5 2.5h5"/></g></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></g></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M5 4h14v16H5z"/><path d="M8.5 9h7M8.5 13h7M8.5 17h4"/></g></symbol>
+  <symbol id="i-quiz" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.6M12 16.8v.2"/></g></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/></g></symbol>
+  <symbol id="i-cards" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="7" width="13" height="13" rx="2"/><path d="M8 4h11a2 2 0 0 1 2 2v11"/></g></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></g></symbol>
+  <symbol id="i-speaker" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" stroke-linecap="round"/></g></symbol>
+  <symbol id="i-pill" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" transform="rotate(-45 12 12)"><rect x="3" y="8" width="18" height="8" rx="4"/><path d="M12 8v8"/></g></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 11l8-6.5 8 6.5V20h-5v-5H9v5H4z"/></g></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 20l1-4L16 5l3 3L8 19z"/><path d="M14 7l3 3"/></g></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.7 5.6 3.7 9s-1.2 6.4-3.7 9c-2.5-2.6-3.7-5.6-3.7-9S9.5 5.6 12 3z"/></g></symbol>
+</svg>
 
-<style>
-.top{display:flex;align-items:center;gap:10px;padding:calc(env(safe-area-inset-top) + 8px) max(16px,env(safe-area-inset-right)) 8px max(16px,env(safe-area-inset-left));border-bottom:1px solid var(--line);background:var(--bg)}
-.top h1{font-size:20px;line-height:1.1;margin:0;font-weight:700;letter-spacing:-.01em}
-.chip{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:4px 10px;border-radius:999px;background:var(--sur2);border:0;font-size:13px;color:var(--mut);max-width:52vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.dot{width:8px;height:8px;border-radius:50%;background:var(--mut);flex:none}
-.dot.on{background:#3fcf7f}.dot.busy{background:var(--acc);animation:blink 1s infinite}
-@keyframes blink{50%{opacity:.3}}
-.icon-btn{margin-left:auto;width:44px;height:44px;border-radius:12px;border:0;background:transparent;display:grid;place-items:center}
-.icon-btn svg{width:24px;height:24px}
-</style>
 <header class="top">
+  <button class="ib" id="openDrawer" aria-label="Chats"><svg><use href="#i-menu"/></svg></button>
   <h1 id="title">Jarvis</h1>
-  <button class="chip" id="statusChip" aria-label="Model status"><span class="dot" id="dot"></span><span id="statusText">No model loaded</span></button>
-  <button class="icon-btn" id="openSettings" aria-label="Settings">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
-  </button>
+  <button class="chip" id="statusChip" aria-label="Model status"><span class="dot" id="dot"></span><span id="statusText">Starting…</span></button>
+  <span class="grow"></span>
+  <button class="ib" id="startCall" aria-label="Voice call"><svg><use href="#i-phone"/></svg></button>
+  <button class="ib" id="openSettings" aria-label="Settings"><svg><use href="#i-gear"/></svg></button>
 </header>
 
-<style>
-#chat{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:16px max(16px,env(safe-area-inset-right)) 8px max(16px,env(safe-area-inset-left));overscroll-behavior:contain}
-.empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:14px;padding:4vh 4px 12px;max-width:520px;margin:0 auto}
-.orb{width:min(58vw,240px);aspect-ratio:1}
-.orb svg{width:100%;height:100%;overflow:visible}
-.orb .r1{transform-origin:100px 100px;animation:spin 28s linear infinite}
-.orb .r2{transform-origin:100px 100px;animation:spin 18s linear infinite reverse}
-.orb .core{transform-origin:100px 100px;animation:breathe 4s ease-in-out infinite}
-body.thinking .orb .r1{animation-duration:3s}body.thinking .orb .r2{animation-duration:2s}
-body.listening .orb .core{animation:breathe .9s ease-in-out infinite}
-@keyframes spin{to{transform:rotate(360deg)}}
-@keyframes breathe{50%{transform:scale(1.07)}}
-.empty h2{font-size:26px;line-height:1.1;margin:4px 0 0;text-wrap:balance}
-.empty p{margin:0;color:var(--mut);max-width:34ch}
-.sugs{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:6px}
-.sug{min-height:40px;padding:8px 14px;border-radius:999px;border:1px solid var(--line);background:var(--sur);font-size:15px}
-.msg{max-width:min(86%,640px);margin:0 0 12px;padding:10px 14px;border-radius:18px;line-height:1.45;overflow-wrap:anywhere}
-.msg.user{margin-left:auto;background:var(--acc);color:#fff;border-bottom-right-radius:6px;white-space:pre-wrap}
-.msg.bot{background:var(--sur);border:1px solid var(--line);border-bottom-left-radius:6px}
-.msg.bot p{margin:0 0 .55em}.msg.bot p:last-child{margin:0}
-.msg.bot ul{margin:.2em 0 .55em;padding-left:1.2em}
-.msg.bot pre{background:var(--sur2);padding:10px;border-radius:10px;overflow-x:auto;font-size:13px;margin:.4em 0}
-.msg.bot code{font:13px ui-monospace,Menlo,monospace;background:var(--sur2);padding:1px 4px;border-radius:5px}
-.msg.bot pre code{background:none;padding:0}
-.msg .meta{display:flex;gap:4px;margin-top:6px}
-.mini{min-height:32px;padding:4px 10px;border-radius:8px;border:0;background:var(--sur2);font-size:13px;color:var(--mut)}
-.typing::after{content:"▍";animation:blink 1s infinite;color:var(--acc2)}
-.note{font-size:13px;color:var(--mut);text-align:center;margin:4px auto 12px;max-width:42ch}
-</style>
 <main id="chat" aria-live="polite">
   <section class="empty" id="empty">
     <div class="orb" aria-hidden="true">
       <svg viewBox="0 0 200 200">
         <defs>
-          <radialGradient id="g1" cx="50%" cy="45%" r="55%"><stop offset="0" stop-color="#cfe0ff"/><stop offset=".35" stop-color="#4c8dff"/><stop offset="1" stop-color="#4c8dff" stop-opacity="0"/></radialGradient>
-          <linearGradient id="g2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7aaaff"/><stop offset="1" stop-color="#4c8dff" stop-opacity=".1"/></linearGradient>
+          <radialGradient id="g1" cx="50%" cy="45%" r="55%"><stop offset="0" stop-color="#cfe0ff"/><stop offset=".35" style="stop-color:var(--acc)"/><stop offset="1" style="stop-color:var(--acc)" stop-opacity="0"/></radialGradient>
+          <linearGradient id="g2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color:var(--acc2)"/><stop offset="1" style="stop-color:var(--acc)" stop-opacity=".1"/></linearGradient>
         </defs>
         <circle cx="100" cy="100" r="96" fill="none" stroke="var(--line)" stroke-width="1"/>
         <g class="r1"><circle cx="100" cy="100" r="84" fill="none" stroke="url(#g2)" stroke-width="2" stroke-dasharray="120 40 30 40" stroke-linecap="round"/></g>
-        <g class="r2"><circle cx="100" cy="100" r="68" fill="none" stroke="#4c8dff" stroke-opacity=".55" stroke-width="5" stroke-dasharray="4 10"/></g>
+        <g class="r2"><circle cx="100" cy="100" r="68" fill="none" style="stroke:var(--acc)" stroke-opacity=".55" stroke-width="5" stroke-dasharray="4 10"/></g>
         <circle cx="100" cy="100" r="52" fill="none" stroke="var(--line)" stroke-width="1"/>
         <g class="core"><circle cx="100" cy="100" r="46" fill="url(#g1)"/><circle cx="92" cy="90" r="9" fill="#fff" fill-opacity=".5"/></g>
       </svg>
     </div>
     <h2 id="hello">Hello. I live on your phone.</h2>
-    <p id="helloSub">Your chats never leave this iPhone. Open settings to download a brain for me.</p>
+    <p id="helloSub">Your chats never leave this iPhone.</p>
     <div class="sugs" id="sugs"></div>
   </section>
 </main>
 
-<style>
-.composer{display:flex;align-items:flex-end;gap:8px;padding:8px max(12px,env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));border-top:1px solid var(--line);background:var(--bg)}
-#input{flex:1;resize:none;max-height:140px;min-height:44px;padding:10px 14px;border-radius:22px;border:1px solid var(--line);background:var(--sur);font-size:16px;line-height:1.4}
-.round{width:44px;height:44px;border-radius:50%;border:0;display:grid;place-items:center;flex:none;background:var(--sur2)}
-.round svg{width:22px;height:22px}
-#send{background:var(--acc);color:#fff}
-#send.stop{background:var(--ink);color:var(--bg)}
-body.listening #mic{background:var(--bad);color:#fff}
-</style>
+<div class="ctx" id="ctxBar">
+  <div id="timers"></div>
+  <div class="pills" id="pills"></div>
+</div>
+
 <footer class="composer">
-  <button class="round" id="mic" aria-label="Speak" hidden>
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
-  </button>
+  <button class="round" id="toolsBtn" aria-label="Tools" aria-haspopup="true"><svg><use href="#i-plus"/></svg></button>
   <textarea id="input" rows="1" placeholder="Message Jarvis" enterkeyhint="send" aria-label="Message"></textarea>
-  <button class="round" id="send" aria-label="Send">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
-  </button>
+  <button class="round" id="mic" aria-label="Dictate" hidden><svg><use href="#i-mic"/></svg></button>
+  <button class="round pri" id="send" aria-label="Send"><svg><use href="#i-up"/></svg></button>
 </footer>
 
-<style>
-.scrim{position:fixed;inset:0;background:rgb(0 0 0/.45);opacity:0;pointer-events:none;transition:opacity .2s}
-.scrim.open{opacity:1;pointer-events:auto}
-.sheet{position:fixed;left:0;right:0;bottom:0;max-height:92dvh;overflow-y:auto;background:var(--bg);border-radius:20px 20px 0 0;padding:8px max(18px,env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left));transform:translateY(105%);transition:transform .28s cubic-bezier(.2,.8,.2,1);max-width:720px;margin:0 auto}
-.sheet.open{transform:none}
-.grab{width:40px;height:5px;border-radius:3px;background:var(--line);margin:4px auto 10px}
-.sheet h2{font-size:22px;margin:0 0 4px;line-height:1.1}
-.sheet h3{font-size:16px;margin:22px 0 8px}
-.hint{font-size:13px;color:var(--mut);margin:4px 0 0}
-.models{display:grid;gap:8px}
-.model{display:grid;grid-template-columns:auto 1fr auto;gap:4px 12px;align-items:center;padding:12px;border-radius:14px;border:1px solid var(--line);background:var(--sur)}
-.model input{width:20px;height:20px;accent-color:var(--acc);grid-row:span 2}
-.model b{font-size:16px}
-.model .tag{font-size:12px;padding:2px 8px;border-radius:999px;background:var(--sur2);color:var(--mut);white-space:nowrap}
-.model .tag.rec{background:var(--acc);color:#fff}
-.model small{grid-column:2/4;color:var(--mut);font-size:13px}
-.model.cached b::after{content:" · on phone";font-weight:400;color:#3fcf7f;font-size:13px}
-.bar{height:8px;border-radius:4px;background:var(--sur2);overflow:hidden;margin-top:12px}
-.bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .3s}
-#progText{font-size:13px;color:var(--mut);margin-top:6px;min-height:1.5em;overflow-wrap:anywhere}
-.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
-label.f{display:block;font-size:14px;font-weight:600;margin:12px 0 6px}
-.field{width:100%;min-height:44px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--sur);font-size:16px}
-textarea.field{min-height:88px;resize:vertical}
-.toggle{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;margin-top:8px}
-.toggle input{width:52px;height:30px;accent-color:var(--acc)}
-.warn{padding:14px;border-radius:14px;background:var(--sur);border:1px solid var(--bad);margin:8px 0}
-.warn b{color:var(--bad)}
-</style>
+<div class="menu" id="toolsMenu" role="menu" hidden>
+  <button data-tool="today" role="menuitem"><svg><use href="#i-home"/></svg>Today</button>
+  <button data-tool="exam" role="menuitem"><svg><use href="#i-quiz"/></svg>Mock exam</button>
+  <button data-tool="calc" role="menuitem"><svg><use href="#i-pill"/></svg>Drug calculations</button>
+  <button data-tool="write" role="menuitem"><svg><use href="#i-pen"/></svg>Writing studio</button>
+  <button data-tool="photo" role="menuitem"><svg><use href="#i-camera"/></svg>Read a photo</button>
+  <button data-tool="study" role="menuitem"><svg><use href="#i-cards"/></svg>Study &amp; flashcards</button>
+  <button data-tool="briefing" role="menuitem"><svg><use href="#i-sun"/></svg>Daily briefing</button>
+  <button data-tool="file" role="menuitem"><svg><use href="#i-file"/></svg>Add a file</button>
+  <button data-tool="timer" role="menuitem"><svg><use href="#i-timer"/></svg>Set a timer</button>
+  <button data-tool="reminder" role="menuitem"><svg><use href="#i-bell"/></svg>Reminder</button>
+  <button data-tool="note" role="menuitem"><svg><use href="#i-note"/></svg>Take a note</button>
+  <button data-tool="quiz" role="menuitem"><svg><use href="#i-quiz"/></svg>Quiz me</button>
+  <button data-tool="call" role="menuitem"><svg><use href="#i-phone"/></svg>Voice call</button>
+</div>
+<input type="file" id="photoIn" accept="image/*" hidden>
+<input type="file" id="fileIn" accept=".pdf,.docx,.txt,.md,.csv,.json,.html,text/*,application/pdf" multiple hidden>
+
 <div class="scrim" id="scrim"></div>
+
+<aside class="drawer" id="drawer" aria-label="Chats">
+  <div class="drawer-head">
+    <button class="btn pri" id="newChat"><svg><use href="#i-plus"/></svg>New chat</button>
+    <button class="ib" id="closeDrawer" aria-label="Close"><svg><use href="#i-x"/></svg></button>
+  </div>
+  <div class="drawer-nav">
+    <button class="btn" id="openToday"><svg><use href="#i-home"/></svg>Today</button>
+    <button class="btn" id="openStudy"><svg><use href="#i-cards"/></svg>Study &amp; flashcards</button>
+    <button class="btn" id="openExam"><svg><use href="#i-quiz"/></svg>Mock exam</button>
+    <button class="btn" id="openCalc"><svg><use href="#i-pill"/></svg>Drug calculations</button>
+    <button class="btn" id="openWrite"><svg><use href="#i-pen"/></svg>Writing studio</button>
+  </div>
+  <input class="field" id="chatSearch" type="search" placeholder="Search chats" aria-label="Search chats">
+  <nav id="chatList"></nav>
+</aside>
+
 <section class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="setTitle">
   <div class="grab"></div>
-  <h2 id="setTitle">Settings</h2>
-  <p class="hint">Everything runs on this iPhone. Nothing you type is sent anywhere.</p>
-  <div id="gpuWarn"></div>
-
-  <h3>Brain (AI model)</h3>
-  <div class="models" id="models"><p class="hint">Checking what your iPhone can run…</p></div>
-  <p class="hint">Downloads happen once, over Wi-Fi if you can. Keep this screen open until it finishes. Bigger models are smarter but slower and need more memory.</p>
-  <div class="bar"><i id="bar"></i></div>
-  <div id="progText"></div>
-  <div class="row">
-    <button class="btn pri" id="loadBtn">Download &amp; start</button>
-    <button class="btn bad" id="delBtn">Remove from phone</button>
+  <div class="sheet-head"><h2 id="setTitle">Settings</h2><button class="ib" id="closeSettings" aria-label="Close"><svg><use href="#i-x"/></svg></button></div>
+  <div class="tabs" role="tablist" id="tabs">
+    <button role="tab" data-tab="brain" aria-selected="true">Brain</button>
+    <button role="tab" data-tab="you">You</button>
+    <button role="tab" data-tab="files">Files</button>
+    <button role="tab" data-tab="notes">Notes</button>
+    <button role="tab" data-tab="voice">Voice &amp; calls</button>
+    <button role="tab" data-tab="web">Web</button>
+    <button role="tab" data-tab="look">Look &amp; lock</button>
+    <button role="tab" data-tab="backup">Backup</button>
   </div>
 
-  <h3>Personal</h3>
-  <label class="f" for="nameIn">Assistant name</label>
-  <input class="field" id="nameIn" maxlength="24" autocomplete="off">
-  <label class="f" for="aboutIn">About you (Jarvis will keep this in mind)</label>
-  <textarea class="field" id="aboutIn" placeholder="e.g. My name is Sam. I study nursing. Keep answers short."></textarea>
+  <div class="pane" data-pane="brain">
+    <p class="hint">Everything runs on this iPhone. Nothing you type is sent anywhere unless you turn on web search.</p>
+    <div id="gpuWarn"></div>
+    <div class="models" id="models"><p class="hint">Checking what your iPhone can run…</p></div>
+    <p class="hint">Downloads happen once. Use Wi-Fi and keep this screen open until it finishes.</p>
+    <div class="bar"><i id="bar"></i></div>
+    <div id="progText" class="hint"></div>
+    <div class="row">
+      <button class="btn pri" id="loadBtn">Download &amp; start</button>
+      <button class="btn bad" id="delBtn">Remove from phone</button>
+    </div>
+  </div>
 
-  <h3>Voice</h3>
-  <div class="toggle"><span>Read replies out loud</span><input type="checkbox" id="speakIn"></div>
-  <label class="f" for="voiceIn">Voice</label>
-  <select class="field" id="voiceIn"></select>
-  <p class="hint" id="micHint"></p>
+  <div class="pane" data-pane="you" hidden>
+    <label class="f" for="nameIn">Assistant name</label>
+    <input class="field" id="nameIn" maxlength="24" autocomplete="off">
+    <label class="f" for="langIn">Reply language</label>
+    <select class="field" id="langIn">
+      <option>English</option><option>Twi</option><option>Hausa</option><option>French</option><option>Ewe</option>
+    </select>
+    <p class="hint" id="langHint"></p>
+    <label class="f" for="aboutIn">About you</label>
+    <textarea class="field" id="aboutIn" placeholder="e.g. My name is Sam. I study nursing. Keep answers short."></textarea>
+    <h3>Memory</h3>
+    <p class="hint">Facts Jarvis remembers in every chat. Say “remember that…” in a chat, tap Remember under your message, or add one here.</p>
+    <form class="row" id="memForm"><input class="field" id="memIn" placeholder="e.g. My exam is on 12 January" style="flex:1"><button class="btn">Add</button></form>
+    <ul class="list" id="memList"></ul>
+  </div>
 
-  <h3>Chat</h3>
-  <div class="row"><button class="btn bad" id="clearBtn">Clear conversation</button></div>
-  <div class="row"><button class="btn" id="closeSettings" style="width:100%">Done</button></div>
+  <div class="pane" data-pane="files" hidden>
+    <p class="hint">Add PDFs, Word (.docx) or text files. Jarvis reads them on your phone and uses the most relevant parts to answer. Scanned PDFs (photos of pages) have no text to read.</p>
+    <div class="row"><button class="btn pri" id="addFile">Add a file</button></div>
+    <div class="bar" id="fileBarWrap" hidden><i id="fileBar"></i></div>
+    <p class="hint" id="fileMsg"></p>
+    <ul class="list" id="docList"></ul>
+  </div>
+
+  <div class="pane" data-pane="notes" hidden>
+    <form class="row" id="noteForm"><input class="field" id="noteIn" placeholder="Write a note" style="flex:1"><button class="btn">Save</button></form>
+    <ul class="list" id="noteList"></ul>
+  </div>
+
+  <div class="pane" data-pane="voice" hidden>
+    <div class="toggle"><span>Read replies out loud</span><input type="checkbox" id="speakIn"></div>
+    <label class="f" for="voiceIn">Voice</label>
+    <select class="field" id="voiceIn"></select>
+    <label class="f" for="rateIn">Speaking speed</label>
+    <input type="range" id="rateIn" min="0.8" max="1.4" step="0.05" style="width:100%">
+    <p class="hint" id="micHint"></p>
+
+    <h3>Daily briefing</h3>
+    <p class="hint">Once calls are set up (below), Jarvis calls every morning with your reminders, flashcards due and a question of the day. The time is set in GitHub with the variable <code>BRIEFING_HOUR</code> (default 6, Ghana time; set it to <code>off</code> to stop). You can also get a briefing any time: tap + → Daily briefing, or say “brief me”.</p>
+    <h3>Random calls</h3>
+    <p class="hint">Jarvis can “call” you at random times during the day with a notification. Tap it to answer and talk. This needs Jarvis opened from the Home Screen icon, and a one-time setup in your GitHub repository.</p>
+    <div class="row"><button class="btn pri" id="enableCalls">Enable calls on this iPhone</button><button class="btn" id="testCall">Preview the call screen</button></div>
+    <p class="hint" id="callMsg"></p>
+    <div id="callKeys" hidden>
+      <p class="hint">Copy each value into your repository: Settings → Secrets and variables → Actions → New repository secret. Use exactly these names.</p>
+      <div class="secret"><b>VAPID_PUBLIC_KEY</b><code id="kPub"></code><button class="mini" data-copyel="kPub">Copy</button></div>
+      <div class="secret"><b>VAPID_PRIVATE_KEY</b><code id="kPriv"></code><button class="mini" data-copyel="kPriv">Copy</button></div>
+      <div class="secret"><b>PUSH_SUBSCRIPTION</b><code id="kSub"></code><button class="mini" data-copyel="kSub">Copy</button></div>
+      <p class="hint">Keep the private key secret: anyone with it and the subscription could send you notifications.</p>
+      <div class="row"><button class="btn bad" id="disableCalls">Turn off calls on this iPhone</button></div>
+    </div>
+  </div>
+
+  <div class="pane" data-pane="web" hidden>
+    <div class="toggle"><span>Allow web search</span><input type="checkbox" id="webIn"></div>
+    <p class="hint">When on, a “Web search” button appears above the message box. Searches only run when that button is lit, or when you start a message with “search” or ask about news or the latest. Your search words are sent to the search service, but the AI still runs on your phone.</p>
+    <label class="f" for="tavilyIn">Tavily API key (optional, free)</label>
+    <input class="field" id="tavilyIn" placeholder="tvly-…" autocomplete="off" spellcheck="false">
+    <p class="hint">Without a key, Jarvis searches Wikipedia. With a free key from tavily.com it can search the whole web, including news. If Tavily doesn't work from your phone, Jarvis uses Wikipedia instead.</p>
+  </div>
+
+  <div class="pane" data-pane="look" hidden>
+    <h3>Appearance</h3>
+    <div class="seg" id="themeSeg" role="radiogroup" aria-label="Theme"><button data-theme="auto" role="radio">Auto</button><button data-theme="light" role="radio">Light</button><button data-theme="dark" role="radio">Dark</button></div>
+    <label class="f">Accent colour</label>
+    <div class="swatches" id="swatches"></div>
+
+    <h3>App lock</h3>
+    <p class="hint">Ask for a passcode (or Face ID) when Jarvis opens. This keeps people out of your chats on an unlocked phone, but your data isn't encrypted.</p>
+    <div class="toggle"><span>Lock Jarvis</span><input type="checkbox" id="lockIn"></div>
+    <form id="pinForm" hidden>
+      <label class="f" for="pin1">New passcode (4–6 digits)</label>
+      <input class="field" id="pin1" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="new-password">
+      <label class="f" for="pin2">Repeat passcode</label>
+      <input class="field" id="pin2" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="new-password">
+      <div class="row"><button class="btn pri">Save passcode</button><button class="btn" type="button" id="pinCancel">Cancel</button></div>
+    </form>
+    <div id="lockOpts" hidden>
+      <div class="row"><button class="btn" id="bioBtn">Also unlock with Face ID</button><button class="btn" id="changePin">Change passcode</button></div>
+      <label class="f" for="lockAfter">Lock after leaving Jarvis</label>
+      <select class="field" id="lockAfter"><option value="0">Immediately</option><option value="60">After 1 minute</option><option value="300">After 5 minutes</option><option value="900">After 15 minutes</option></select>
+      <div class="row"><button class="btn" id="lockNow">Lock now</button></div>
+    </div>
+    <p class="hint" id="lockMsg"></p>
+  </div>
+
+  <div class="pane" data-pane="backup" hidden>
+    <p class="hint">Save a copy of your chats, memory, notes, files and flashcards. Keep it in Files, iCloud Drive or Google Drive, so nothing is lost if you change phones or clear Safari. The AI model isn't included; it downloads again.</p>
+    <div class="row"><button class="btn pri" id="backupBtn">Save backup</button><button class="btn" id="restoreBtn">Restore from backup</button></div>
+    <input type="file" id="restoreIn" accept="application/json,.json" hidden>
+    <p class="hint" id="backupMsg"></p>
+    <div id="restoreConfirm" hidden>
+      <p class="hint" id="restoreInfo"></p>
+      <div class="row"><button class="btn bad" id="restoreReplace">Replace everything</button><button class="btn" id="restoreMerge">Merge with current</button></div>
+    </div>
+    <h3>Start over</h3>
+    <div class="row"><button class="btn" id="rerunOnboard">Run setup again</button></div>
+  </div>
 </section>
 
-<script type="module">
-{
-const LIB = "https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.83/+esm";
-const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+<section class="panel" id="today" hidden aria-label="Today">
+  <div class="study-head"><span></span><button class="ib" id="todayClose" aria-label="Close"><svg><use href="#i-x"/></svg></button></div>
+  <div id="todayBody"></div>
+</section>
 
-const CANDIDATES = [
-  { base: "SmolLM2-360M-Instruct", name: "SmolLM2 360M", tag: "Tiny", note: "Fastest and smallest. Basic answers only." },
-  { base: "Qwen2.5-0.5B-Instruct", name: "Qwen 2.5 0.5B", tag: "Light", note: "Quick and light. Good for older iPhones." },
-  { base: "Llama-3.2-1B-Instruct", name: "Llama 3.2 1B", tag: "Recommended", rec: true, note: "Best balance of speed and quality on most iPhones." },
-  { base: "Qwen2.5-1.5B-Instruct", name: "Qwen 2.5 1.5B", tag: "Smarter", note: "Better reasoning. Needs iPhone 13 or newer." },
-  { base: "Qwen3-1.7B", name: "Qwen 3 1.7B", tag: "Smarter", note: "Newer and strong for its size. iPhone 14 or newer." },
-  { base: "gemma-2-2b-it", name: "Gemma 2 2B", tag: "Pro iPhones", note: "Good writing. iPhone 15 Pro or newer." },
-  { base: "Llama-3.2-3B-Instruct", name: "Llama 3.2 3B", tag: "Pro iPhones", note: "Most capable. May be closed by iOS on phones with less memory." },
-];
-const SUGGESTIONS = ["Plan my study week", "Explain a topic simply", "Draft a short message", "Give me a quick quiz"];
+<section class="panel" id="exam" hidden aria-label="Mock exam">
+  <div class="study-head"><h2>Mock exam</h2><button class="ib" id="examClose" aria-label="Close"><svg><use href="#i-x"/></svg></button></div>
+  <div id="exBody"></div>
+</section>
 
-// ---------- saved state (only on this phone) ----------
-const KEY = "jarvis.v1";
-let S = { name: "Jarvis", about: "", speak: false, voice: "", model: "", msgs: [] };
-try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch {}
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} };
+<section class="panel" id="calc" hidden aria-label="Drug calculations">
+  <div class="study-head"><h2>Drug calculations</h2><button class="ib" id="calcClose" aria-label="Close"><svg><use href="#i-x"/></svg></button></div>
+  <div><div class="tabs" id="calcTabs"><button data-mode="practice" aria-selected="true">Practice</button><button data-mode="calculator">Calculator</button></div>
+  <div id="calcBody"></div></div>
+</section>
 
-let webllm = null, engine = null, loadedId = "", available = [], busy = false, gen = false;
+<section class="panel" id="write" hidden aria-label="Writing studio">
+  <div class="study-head"><h2>Writing studio</h2><button class="ib" id="writeClose" aria-label="Close"><svg><use href="#i-x"/></svg></button></div>
+  <div id="wrBody"></div>
+</section>
 
-// ---------- status ----------
-function setStatus(text, state) {
-  $("statusText").textContent = text;
-  $("dot").className = "dot" + (state ? " " + state : "");
-}
-function applyName() {
-  const n = S.name.trim() || "Jarvis";
-  $("title").textContent = n;
-  document.title = n;
-  $("input").placeholder = "Message " + n;
-}
+<section class="onboard" id="onboard" hidden aria-label="Welcome"></section>
+<section class="lock" id="lock" hidden aria-label="Locked"></section>
 
-// ---------- rendering ----------
-function md(src) {
-  const parts = String(src).split(/```/);
-  return parts.map((p, i) => {
-    if (i % 2) return "<pre><code>" + esc(p.replace(/^[a-z0-9+-]*\n/i, "")) + "</code></pre>";
-    const blocks = esc(p).trim().split(/\n{2,}/);
-    return blocks.map((b) => {
-      const lines = b.split("\n");
-      if (lines.every((l) => /^\s*([-*•]|\d+\.)\s+/.test(l))) {
-        return "<ul>" + lines.map((l) => "<li>" + inline(l.replace(/^\s*([-*•]|\d+\.)\s+/, "")) + "</li>").join("") + "</ul>";
-      }
-      return "<p>" + lines.map((l) => inline(l.replace(/^#{1,6}\s+(.*)$/, "**$1**"))).join("<br>") + "</p>";
-    }).join("");
-  }).join("");
-}
-function inline(s) {
-  return s.replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>").replace(/(^|\W)\*([^*\n]+)\*(?=\W|$)/g, "$1<em>$2</em>");
-}
-const clean = (t) => t.replace(/<think>[\s\S]*?(<\/think>|$)/g, "").trim();
+<section class="study" id="study" hidden aria-label="Study">
+  <div class="study-head"><h2>Study</h2><button class="ib" id="studyClose" aria-label="Close"><svg><use href="#i-x"/></svg></button></div>
+  <div id="stHome">
+    <div class="stats"><div><b id="stDue">0</b><span>due now</span></div><div><b id="stTotal">0</b><span>flashcards</span></div></div>
+    <button class="btn pri wide" id="stReview">Nothing due right now</button>
+    <div class="row"><button class="btn wide" id="stExam"><svg><use href="#i-quiz"/></svg>Take a mock exam</button></div>
+    <h3>Make flashcards</h3>
+    <form id="stMake">
+      <label class="f" for="stSource">From</label>
+      <select class="field" id="stSource"></select>
+      <div id="stTopicWrap"><label class="f" for="stTopic">Topic</label><input class="field" id="stTopic" placeholder="e.g. Signs of dehydration in children"></div>
+      <div id="stTextWrap" hidden><label class="f" for="stText">Text</label><textarea class="field" id="stText" placeholder="Paste notes here"></textarea></div>
+      <div class="two">
+        <div><label class="f" for="stCount">How many</label><select class="field" id="stCount"><option>5</option><option selected>10</option><option>20</option></select></div>
+        <div><label class="f" for="stDeck">Deck name</label><input class="field" id="stDeck" placeholder="Automatic"></div>
+      </div>
+      <div class="row"><button class="btn pri" id="stGen">Make flashcards</button></div>
+      <p class="hint" id="stProg"></p>
+    </form>
+    <h3>Decks</h3>
+    <ul class="list" id="stDecks"></ul>
+    <h3>Starter nursing decks</h3>
+    <p class="hint">Ready-made decks of standard textbook facts. Guidelines differ between countries and change over time, so check each card against your lecture notes and local protocols. Tap Again on, or delete, anything that doesn't match.</p>
+    <ul class="list" id="stPacks"></ul>
+  </div>
+  <div id="stCardView" hidden>
+    <div class="row between"><button class="mini" id="stExit">Back</button><span class="hint" id="stLeft"></span></div>
+    <div class="fcard">
+      <span class="hint" id="stDeckName"></span>
+      <p class="fq" id="stQ"></p>
+      <p class="fa" id="stA" hidden></p>
+      <button class="ib speak" id="stSpeak" aria-label="Read aloud"><svg><use href="#i-speaker"/></svg></button>
+    </div>
+    <button class="btn pri wide" id="stShow">Show answer</button>
+    <div class="grades" id="stGrades" hidden>
+      <button data-g="0" class="g0">Again<small></small></button>
+      <button data-g="1" class="g1">Hard<small></small></button>
+      <button data-g="2" class="g2">Good<small></small></button>
+      <button data-g="3" class="g3">Easy<small></small></button>
+    </div>
+  </div>
+</section>
 
-function bubble(m, idx) {
-  if (m.role === "user") return `<div class="msg user">${esc(m.content)}</div>`;
-  return `<div class="msg bot">${md(m.content)}<div class="meta"><button class="mini" data-copy="${idx}">Copy</button><button class="mini" data-say="${idx}">Speak</button></div></div>`;
-}
-function render() {
-  const chat = $("chat");
-  $("empty").hidden = S.msgs.length > 0;
-  chat.querySelectorAll(".msg,.note").forEach((n) => n.remove());
-  chat.insertAdjacentHTML("beforeend", S.msgs.map(bubble).join(""));
-  chat.scrollTop = chat.scrollHeight;
-}
-$("sugs").innerHTML = SUGGESTIONS.map((s) => `<button class="sug">${esc(s)}</button>`).join("");
+<section class="call" id="call" hidden aria-label="Voice call">
+  <div class="call-top"><span id="callName">Jarvis</span><span id="callTime">00:00</span></div>
+  <div class="orb big" aria-hidden="true"><svg viewBox="0 0 200 200"><use href="#orbArt"/></svg></div>
+  <p class="call-status" id="callStatus">Connecting…</p>
+  <p class="call-cap" id="callCap"></p>
+  <div class="call-btns" id="callIncoming">
+    <button class="cbtn red" id="declineCall" aria-label="Decline"><svg><use href="#i-x"/></svg><span>Decline</span></button>
+    <button class="cbtn green" id="answerCall" aria-label="Answer"><svg><use href="#i-phone"/></svg><span>Answer</span></button>
+  </div>
+  <div class="call-btns" id="callActive" hidden>
+    <button class="cbtn" id="muteCall" aria-label="Pause listening"><svg><use href="#i-mic"/></svg><span>Pause</span></button>
+    <button class="cbtn red" id="endCall" aria-label="End call"><svg><use href="#i-phone"/></svg><span>End</span></button>
+  </div>
+  <form class="call-type" id="callType" hidden><input class="field" id="callTypeIn" placeholder="Type instead (voice not available)"><button class="btn pri">Send</button></form>
+</section>
 
-// ---------- WebGPU check ----------
-async function gpuInfo() {
-  if (!("gpu" in navigator)) return { ok: false };
-  try {
-    const a = await navigator.gpu.requestAdapter();
-    if (!a) return { ok: false };
-    return { ok: true, f16: a.features.has("shader-f16") };
-  } catch { return { ok: false }; }
-}
-
-// ---------- models ----------
-async function initModels() {
-  const g = await gpuInfo();
-  if (!g.ok) {
-    $("gpuWarn").innerHTML = `<div class="warn"><b>This browser can't run the AI.</b><p class="hint">Use Safari on iOS 26 or newer (Settings → General → Software Update). Other iPhone browsers, like Chrome, don't support it.</p></div>`;
-    $("models").innerHTML = "";
-    $("loadBtn").disabled = true;
-    $("helloSub").textContent = "This browser can't run on-device AI. Open this page in Safari on iOS 26 or newer.";
-    setStatus("Not supported", "");
-    return;
-  }
-  setStatus("Loading…", "busy");
-  try { webllm = await import(LIB); } catch (e) {
-    $("models").innerHTML = `<p class="hint">Couldn't load the AI library. Connect to the internet once and reopen the app.</p>`;
-    setStatus("Offline", "");
-    return;
-  }
-  const list = webllm.prebuiltAppConfig.model_list;
-  const find = (id) => list.find((m) => m.model_id === id);
-  available = CANDIDATES.map((c) => {
-    const order = g.f16 ? ["q4f16_1", "q4f32_1"] : ["q4f32_1", "q4f16_1"];
-    for (const q of order) { const m = find(`${c.base}-${q}-MLC`); if (m) return { ...c, id: m.model_id, mb: m.vram_required_MB }; }
-    return null;
-  }).filter(Boolean);
-  if (!available.length) { $("models").innerHTML = `<p class="hint">No compatible models found.</p>`; return; }
-  if (!available.some((m) => m.id === S.model)) S.model = (available.find((m) => m.rec) || available[0]).id;
-  const cached = await Promise.all(available.map((m) => webllm.hasModelInCache(m.id).catch(() => false)));
-  $("models").innerHTML = available.map((m, i) => `
-    <label class="model${cached[i] ? " cached" : ""}">
-      <input type="radio" name="model" value="${esc(m.id)}" ${m.id === S.model ? "checked" : ""}>
-      <b>${esc(m.name)}</b><span class="tag${m.rec ? " rec" : ""}">${esc(m.tag)}</span>
-      <small>${esc(m.note)}${m.mb ? ` Needs about ${(m.mb / 1024).toFixed(1)} GB of memory.` : ""}</small>
-    </label>`).join("");
-  const selIdx = available.findIndex((m) => m.id === S.model);
-  if (cached[selIdx]) loadModel(S.model);
-  else { setStatus("No model loaded", ""); $("helloSub").textContent = "Your chats never leave this iPhone. Open settings to download a brain for me."; }
-}
-$("models").addEventListener("change", (e) => { if (e.target.name === "model") { S.model = e.target.value; save(); } });
-
-async function loadModel(id) {
-  if (!webllm || busy) return;
-  busy = true;
-  $("loadBtn").disabled = true;
-  const m = available.find((x) => x.id === id);
-  const opts = { context_window_size: m && m.mb > 3000 ? 2048 : 4096 };
-  let lock = null;
-  try { lock = await navigator.wakeLock?.request("screen"); } catch {}
-  try { await navigator.storage?.persist?.(); } catch {}
-  const progress = (r) => {
-    $("bar").style.width = Math.round((r.progress || 0) * 100) + "%";
-    $("progText").textContent = r.text || "";
-    setStatus(`Loading ${Math.round((r.progress || 0) * 100)}%`, "busy");
-  };
-  try {
-    if (!engine) {
-      const worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
-      engine = await webllm.CreateWebWorkerMLCEngine(worker, id, { initProgressCallback: progress }, opts);
-    } else {
-      engine.setInitProgressCallback?.(progress);
-      await engine.reload(id, opts);
-    }
-    loadedId = id;
-    setStatus(m ? m.name : "Ready", "on");
-    $("progText").textContent = "Ready. Works offline from now on.";
-    $("bar").style.width = "100%";
-    $("helloSub").textContent = "Ready. Ask me anything. I work offline.";
-    document.querySelectorAll(".model").forEach((el) => { if (el.querySelector("input").value === id) el.classList.add("cached"); });
-  } catch (e) {
-    console.error(e);
-    loadedId = "";
-    setStatus("Load failed", "");
-    $("progText").textContent = "Couldn't start this model: " + (e && e.message ? e.message : e) + ". Try a smaller one, or close other apps and retry.";
-  } finally {
-    busy = false;
-    $("loadBtn").disabled = false;
-    try { await lock?.release(); } catch {}
-  }
-}
-$("loadBtn").addEventListener("click", () => loadModel(S.model));
-$("delBtn").addEventListener("click", async () => {
-  if (!webllm) return;
-  const id = S.model;
-  if ($("delBtn").dataset.sure !== id) { $("delBtn").dataset.sure = id; $("delBtn").textContent = "Tap again to remove"; return; }
-  $("delBtn").dataset.sure = ""; $("delBtn").textContent = "Remove from phone";
-  try {
-    if (loadedId === id && engine) { await engine.unload(); loadedId = ""; setStatus("No model loaded", ""); }
-    await webllm.deleteModelAllInfoInCache(id);
-    document.querySelectorAll(".model").forEach((el) => { if (el.querySelector("input").value === id) el.classList.remove("cached"); });
-    $("progText").textContent = "Removed from this phone.";
-    $("bar").style.width = "0";
-  } catch (e) { $("progText").textContent = "Couldn't remove: " + (e.message || e); }
-});
-
-// ---------- chat ----------
-function systemPrompt() {
-  const d = new Date();
-  const today = d.toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" });
-  let p = `You are ${S.name.trim() || "Jarvis"}, a helpful, friendly personal assistant running privately on the user's iPhone with no internet access. Today is ${today}. Keep answers clear and short unless asked for detail. Use simple Markdown. If you are not sure of a fact, say so.`;
-  if (S.about.trim()) p += `\n\nAbout the user: ${S.about.trim()}`;
-  return p;
-}
-function setGen(on) {
-  gen = on;
-  document.body.classList.toggle("thinking", on);
-  $("send").classList.toggle("stop", on);
-  $("send").setAttribute("aria-label", on ? "Stop" : "Send");
-  $("send").innerHTML = on
-    ? '<svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></svg>'
-    : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
-}
-async function send(text) {
-  text = text.trim();
-  if (!text || gen) return;
-  unlockSpeech();
-  if (!loadedId) {
-    S.msgs.push({ role: "user", content: text });
-    render();
-    $("chat").insertAdjacentHTML("beforeend", `<p class="note">No brain loaded yet. Open settings (top right) and tap “Download &amp; start”.</p>`);
-    save();
-    return;
-  }
-  S.msgs.push({ role: "user", content: text });
-  render();
-  const div = document.createElement("div");
-  div.className = "msg bot typing";
-  $("chat").appendChild(div);
-  $("chat").scrollTop = $("chat").scrollHeight;
-  setGen(true);
-  let raw = "";
-  try {
-    const history = S.msgs.slice(-12).map((m) => ({ role: m.role, content: m.content }));
-    const stream = await engine.chat.completions.create({
-      messages: [{ role: "system", content: systemPrompt() }, ...history],
-      stream: true, temperature: 0.7, max_tokens: 768,
-    });
-    for await (const chunk of stream) {
-      raw += chunk.choices?.[0]?.delta?.content || "";
-      div.innerHTML = md(clean(raw));
-      const c = $("chat");
-      if (c.scrollHeight - c.scrollTop - c.clientHeight < 140) c.scrollTop = c.scrollHeight;
-    }
-  } catch (e) {
-    console.error(e);
-    raw += (raw ? "\n\n" : "") + "_Something went wrong: " + (e.message || e) + "_";
-  }
-  setGen(false);
-  const reply = clean(raw) || "…";
-  S.msgs.push({ role: "assistant", content: reply });
-  save();
-  render();
-  if (S.speak) speak(reply);
-}
-$("send").addEventListener("click", () => {
-  if (gen) { engine?.interruptGenerate(); return; }
-  const v = $("input").value; $("input").value = ""; grow(); send(v);
-});
-$("input").addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !e.shiftKey && !e.isComposing && matchMedia("(hover:hover)").matches) { e.preventDefault(); $("send").click(); }
-});
-function grow() { const t = $("input"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 140) + "px"; }
-$("input").addEventListener("input", grow);
-$("sugs").addEventListener("click", (e) => { const b = e.target.closest(".sug"); if (b) send(b.textContent); });
-$("chat").addEventListener("click", async (e) => {
-  const c = e.target.closest("[data-copy]"), s = e.target.closest("[data-say]");
-  if (c) { try { await navigator.clipboard.writeText(S.msgs[+c.dataset.copy].content); c.textContent = "Copied"; } catch { c.textContent = "Couldn't copy"; } setTimeout(() => (c.textContent = "Copy"), 1500); }
-  if (s) speak(S.msgs[+s.dataset.say].content);
-});
-$("clearBtn").addEventListener("click", () => {
-  if ($("clearBtn").dataset.sure !== "1") { $("clearBtn").dataset.sure = "1"; $("clearBtn").textContent = "Tap again to clear"; return; }
-  $("clearBtn").dataset.sure = ""; $("clearBtn").textContent = "Clear conversation";
-  S.msgs = []; save(); render(); closeSheet();
-});
-
-// ---------- voice ----------
-const synth = window.speechSynthesis;
-let unlocked = false;
-function unlockSpeech() { if (!synth || unlocked) return; try { synth.speak(new SpeechSynthesisUtterance("")); unlocked = true; } catch {} }
-function voices() { return synth ? synth.getVoices().filter((v) => /^en/i.test(v.lang)) : []; }
-function fillVoices() {
-  const vs = voices();
-  $("voiceIn").innerHTML = `<option value="">Default</option>` + vs.map((v) => `<option value="${esc(v.voiceURI)}" ${v.voiceURI === S.voice ? "selected" : ""}>${esc(v.name)} (${esc(v.lang)})</option>`).join("");
-}
-function speak(text) {
-  if (!synth) return;
-  synth.cancel();
-  const plain = text.replace(/```[\s\S]*?```/g, " code block. ").replace(/[*_`#>]/g, "").replace(/\s+/g, " ").trim();
-  const u = new SpeechSynthesisUtterance(plain);
-  const v = voices().find((x) => x.voiceURI === S.voice);
-  if (v) u.voice = v;
-  u.rate = 1.02;
-  synth.speak(u);
-}
-if (synth) { fillVoices(); synth.addEventListener?.("voiceschanged", fillVoices); }
-
-const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let rec = null;
-if (SR) {
-  $("mic").hidden = false;
-  $("micHint").textContent = "The mic button uses Apple's dictation, which may send audio to Apple to turn it into text. For fully offline typing, use the keyboard.";
-  $("mic").addEventListener("click", () => {
-    unlockSpeech();
-    if (rec) { rec.stop(); return; }
-    rec = new SR();
-    rec.lang = navigator.language || "en-US";
-    rec.interimResults = true;
-    rec.continuous = false;
-    const before = $("input").value;
-    rec.onresult = (e) => {
-      let t = ""; for (const r of e.results) t += r[0].transcript;
-      $("input").value = (before ? before + " " : "") + t; grow();
-      if (e.results[e.results.length - 1].isFinal) { rec.stop(); }
-    };
-    rec.onend = () => {
-      document.body.classList.remove("listening"); rec = null;
-      const v = $("input").value.trim();
-      if (v && v !== before.trim()) { $("input").value = ""; grow(); send(v); }
-    };
-    rec.onerror = () => { document.body.classList.remove("listening"); rec = null; };
-    document.body.classList.add("listening");
-    try { rec.start(); } catch { document.body.classList.remove("listening"); rec = null; }
-  });
-} else {
-  $("micHint").textContent = "Voice typing: tap the mic on your iPhone keyboard.";
-}
-
-// ---------- settings sheet ----------
-function openSheet() { $("sheet").classList.add("open"); $("scrim").classList.add("open"); }
-function closeSheet() { $("sheet").classList.remove("open"); $("scrim").classList.remove("open"); }
-$("openSettings").addEventListener("click", openSheet);
-$("statusChip").addEventListener("click", openSheet);
-$("closeSettings").addEventListener("click", closeSheet);
-$("scrim").addEventListener("click", closeSheet);
-$("nameIn").value = S.name;
-$("aboutIn").value = S.about;
-$("speakIn").checked = !!S.speak;
-$("nameIn").addEventListener("input", () => { S.name = $("nameIn").value; applyName(); save(); });
-$("aboutIn").addEventListener("input", () => { S.about = $("aboutIn").value; save(); });
-$("speakIn").addEventListener("change", () => { S.speak = $("speakIn").checked; save(); });
-$("voiceIn").addEventListener("change", () => { S.voice = $("voiceIn").value; save(); });
-
-// ---------- start ----------
-applyName();
-render();
-initModels();
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {});
-}
-</script>
+<script type="module" src="js/app.js"></script>
 </body>
 </html>

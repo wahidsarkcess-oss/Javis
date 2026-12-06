@@ -1,0 +1,928 @@
+import { db, uid } from "./db.js";
+import { llm, buildMessages } from "./llm.js";
+import { extractText, chunk, search as searchDocs } from "./docs.js";
+import { detect, icsURL, localInput, suggestMemory } from "./tools.js";
+import { webSearch, wantsWeb } from "./web.js";
+import { voice, SentenceSpeaker } from "./voice.js";
+import { enableCalls, disableCalls, notify, isStandalone, pushSupported } from "./push.js";
+import { initStudy } from "./study.js";
+import { readPhoto } from "./ocr.js";
+import { collectBriefing, briefingPrompt } from "./briefing.js";
+import { createStats, dayKey } from "./stats.js";
+import { renderToday } from "./today.js";
+import { initExam } from "./exam.js";
+import { initCalc } from "./drugcalc.js";
+import { saveBackup, readBackup, restore } from "./backup.js";
+import { runOnboarding } from "./onboard.js";
+import { initLock, makePin, biometricAvailable, registerBiometric } from "./lock.js";
+import { initWriting } from "./writing.js";
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const X = '<svg><use href="#i-x"/></svg>';
+
+// ---------------- state ----------------
+const S = { name: "Jarvis", about: "", speak: false, voice: "", rate: 1.02, model: "", web: false, tavily: "", useFiles: true, lang: "English", user: "", theme: "auto", accent: "#4c8dff", lock: { on: false, after: 60 } };
+const ACCENTS = [["#4c8dff", "Blue"], ["#0fb5a6", "Teal"], ["#7c5cff", "Violet"], ["#f0506e", "Rose"], ["#f2a20c", "Amber"], ["#6b7a90", "Slate"]];
+let chats = [], chat = null, docs = [], memories = [], notes = [], timers = [];
+let busy = false, webNext = false, pushInfo = null, study = null, exam = null, calc = null, pendingRestore = null, lockUI = null, writing = null;
+const stats = createStats(db);
+const LANG = { English: "en", French: "fr", Twi: "en", Hausa: "en", Ewe: "en" };
+const saveS = () => db.setKV("settings", S);
+
+// ---------------- markdown ----------------
+function inline(s) {
+  return s.replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>").replace(/(^|\W)\*([^*\n]+)\*(?=\W|$)/g, "$1<em>$2</em>").replace(/(^|\W)_([^_\n]+)_(?=\W|$)/g, "$1<em>$2</em>");
+}
+function md(src) {
+  return String(src).split(/```/).map((p, i) => {
+    if (i % 2) return "<pre><code>" + esc(p.replace(/^[a-z0-9+-]*\n/i, "")) + "</code></pre>";
+    return esc(p).trim().split(/\n{2,}/).filter(Boolean).map((b) => {
+      const lines = b.split("\n");
+      if (lines.every((l) => /^\s*([-*•]|\d+[.)])\s+/.test(l))) return "<ul>" + lines.map((l) => "<li>" + inline(l.replace(/^\s*([-*•]|\d+[.)])\s+/, "")) + "</li>").join("") + "</ul>";
+      return "<p>" + lines.map((l) => inline(l.replace(/^#{1,6}\s+(.*)$/, "**$1**"))).join("<br>") + "</p>";
+    }).join("");
+  }).join("");
+}
+
+// ---------------- status ----------------
+function setStatus(text, state) { $("statusText").textContent = text; $("dot").className = "dot" + (state ? " " + state : ""); }
+function applyName() {
+  const n = S.name.trim() || "Jarvis";
+  $("title").textContent = n; $("callName").textContent = n; document.title = n;
+  $("input").placeholder = "Message " + n;
+}
+
+// ---------------- chats ----------------
+async function newChat(title = "New chat") {
+  const blank = chats.find((c) => !c.msgs.length && c.title === "New chat");
+  if (blank && title === "New chat") { chat = blank; renderChat(); renderChatList(); return chat; }
+  chat = { id: uid(), title, created: Date.now(), updated: Date.now(), msgs: [] };
+  chats.unshift(chat);
+  await db.put("chats", chat);
+  renderChat(); renderChatList();
+  return chat;
+}
+async function saveChat(c = chat) {
+  c.updated = Date.now();
+  if (c.title === "New chat") { const u = c.msgs.find((m) => m.role === "user"); if (u) c.title = u.content.slice(0, 42) + (u.content.length > 42 ? "…" : ""); }
+  await db.put("chats", c);
+  renderChatList();
+}
+function openChat(id) {
+  const c = chats.find((x) => x.id === id);
+  if (!c) return;
+  chat = c; db.setKV("current", id);
+  renderChat(); renderChatList(); closeAll();
+}
+function renderChatList() {
+  const q = $("chatSearch").value.trim().toLowerCase();
+  const list = [...chats].sort((a, b) => b.updated - a.updated).filter((c) => !q || c.title.toLowerCase().includes(q) || c.msgs.some((m) => m.content.toLowerCase().includes(q)));
+  const day = 864e5, start = new Date().setHours(0, 0, 0, 0);
+  const group = (c) => (c.updated >= start ? "Today" : c.updated >= start - day ? "Yesterday" : c.updated >= start - 7 * day ? "This week" : "Earlier");
+  let last = "", html = "";
+  for (const c of list) {
+    const g = group(c);
+    if (g !== last) { html += `<h4>${g}</h4>`; last = g; }
+    html += `<div class="ci${chat && c.id === chat.id ? " on" : ""}"><button data-open="${esc(c.id)}">${esc(c.title)}</button><button class="del" data-delchat="${esc(c.id)}" aria-label="Delete chat">${X}</button></div>`;
+  }
+  $("chatList").innerHTML = html || `<p class="hint">${q ? "No chats match." : "No chats yet."}</p>`;
+}
+
+// ---------------- messages ----------------
+function cardHTML(m, i) {
+  const c = m.card;
+  if (c.kind === "timer") {
+    const t = timers.find((x) => x.id === c.id);
+    return `<div class="card"><div class="big" data-timer="${esc(c.id)}">${t ? fmt(t.ends - Date.now()) : "Done"}</div><div class="hint">${esc(c.label)}</div></div>`;
+  }
+  if (c.kind === "reminder") {
+    const when = c.when ? localInput(new Date(c.when)) : localInput(new Date(Date.now() + 36e5));
+    return `<div class="card" data-rem="${i}"><input class="field rtitle" value="${esc(c.title)}" aria-label="Reminder"><input class="field rwhen" type="datetime-local" value="${when}" aria-label="When"><div class="row"><a class="btn pri" href="#" data-ics="${i}">Add to iPhone Calendar</a></div><p class="hint">Calendar alerts work even when Jarvis is closed.</p></div>`;
+  }
+  if (c.kind === "ocr") {
+    return `<div class="ocr" data-ocrbox="${i}">${esc(c.text)}</div><div class="row"><button class="mini" data-ocr="read" data-i="${i}">Read aloud</button><button class="mini" data-ocr="explain" data-i="${i}">Explain</button><button class="mini" data-ocr="cards" data-i="${i}">Make flashcards</button><button class="mini" data-ocr="save" data-i="${i}">Save to my files</button><button class="mini" data-ocr="more" data-i="${i}">Show all</button></div>`;
+  }
+  return "";
+}
+function bubble(m, i) {
+  if (m.role === "user") return `<div class="msg user">${esc(m.content)}</div>` + (m.suggest
+    ? `<div class="suggest">Remember <q>${esc(m.suggest)}</q>? <button class="mini" data-sug="yes" data-i="${i}">Yes</button><button class="mini" data-sug="no" data-i="${i}">No</button></div>`
+    : `<div class="urow"><button class="mini" data-remember="${i}">Remember</button></div>`);
+  const srcs = (m.sources || []).map((s, k) => s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener">[${k + 1}] ${esc(s.title)}</a>` : `<span>${esc(s.name)}${s.page ? " · p." + esc(s.page) : ""}</span>`).join("");
+  return `<div class="msg bot">${md(m.card?.kind === "ocr" ? m.content.split("\n\n")[0] : m.content)}${m.card ? cardHTML(m, i) : ""}${srcs ? `<div class="srcs">${srcs}</div>` : ""}<div class="meta"><button class="mini" data-copy="${i}">Copy</button><button class="mini" data-say="${i}">Speak</button></div></div>`;
+}
+function renderChat() {
+  const el = $("chat");
+  el.querySelectorAll(".msg,.urow,.note,.suggest").forEach((n) => n.remove());
+  const msgs = chat ? chat.msgs : [];
+  $("empty").hidden = msgs.length > 0;
+  el.insertAdjacentHTML("beforeend", msgs.map(bubble).join(""));
+  el.scrollTop = el.scrollHeight;
+}
+function noteInChat(html) { $("chat").insertAdjacentHTML("beforeend", `<p class="note">${html}</p>`); $("chat").scrollTop = $("chat").scrollHeight; }
+async function botSay(content, extra = {}) {
+  chat.msgs.push({ role: "assistant", content, ts: Date.now(), ...extra });
+  await saveChat(); renderChat();
+  if (S.speak) voice.speak(content);
+}
+
+// ---------------- prompt ----------------
+function systemPrompt({ sourcesText = "", sourceKind = "", voiceMode = false } = {}) {
+  const now = new Date();
+  const when = now.toLocaleString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  const n = S.name.trim() || "Jarvis";
+  let p = `You are ${n}, a capable, warm personal assistant running privately on the user's iPhone. It is ${when}.`;
+  p += voiceMode ? " You are on a live voice call: reply in one to three short, natural spoken sentences. No lists, headings, emojis or Markdown." : " Be clear and concise; use short paragraphs or bullet lists and simple Markdown when helpful.";
+  p += " If you don't know something, say so instead of guessing.";
+  p += ` The app has built-in tools the user can trigger by typing: "remind me to … at 5pm", "set a timer for 10 minutes", "note: …", "remember that …", "what do you remember about me". If the user asks for one of these, tell them the exact phrase to type. You cannot send messages, make phone calls or open other apps.`;
+  if (S.user) p += ` The user's name is ${S.user}.`;
+  if (S.lang && S.lang !== "English") p += ` Always reply in ${S.lang}${S.lang === "Twi" ? " (Akan)" : ""}. If you don't know a word in ${S.lang}, use a simple English word instead.`;
+  if (S.about.trim()) p += `\n\nAbout the user: ${S.about.trim()}`;
+  if (memories.length) p += "\n\nThings the user asked you to remember:\n" + memories.slice(-20).map((m) => "- " + m.text).join("\n");
+  if (sourcesText) {
+    p += sourceKind === "web"
+      ? "\n\nWeb search results (use them to answer and cite like [1], [2]; if they don't answer the question, say so):\n" + sourcesText
+      : "\n\nExcerpts from the user's files (answer from these when relevant and name the file; if they don't contain the answer, say so):\n" + sourcesText;
+  }
+  return p;
+}
+
+// ---------------- model ----------------
+async function ensureModel(onStatus) {
+  if (llm.loadedId) return true;
+  if (!llm.lib) return false;
+  if (!(await llm.cached(S.model))) return false;
+  onStatus && onStatus("Waking up…");
+  await loadModel(S.model);
+  return !!llm.loadedId;
+}
+async function loadModel(id, extra) {
+  $("loadBtn").disabled = true;
+  const m = llm.available.find((x) => x.id === id);
+  try {
+    await llm.load(id, (r) => {
+      extra && extra(r);
+      const pct = Math.round((r.progress || 0) * 100);
+      $("bar").style.width = pct + "%"; $("progText").textContent = r.text || "";
+      setStatus(`Loading ${pct}%`, "busy");
+    });
+    setStatus(m ? m.name : "Ready", "on");
+    $("progText").textContent = "Ready. Works offline from now on."; $("bar").style.width = "100%";
+    $("helloSub").textContent = "Ready. Ask me anything, or tap + for tools.";
+    markCached(id, true);
+  } catch (e) {
+    console.error(e);
+    setStatus("Load failed", "");
+    $("progText").textContent = "Couldn't start this model: " + (e?.message || e) + ". Try a smaller one, or close other apps and retry.";
+  } finally { $("loadBtn").disabled = false; }
+}
+function markCached(id, on) { document.querySelectorAll(".model").forEach((el) => { if (el.querySelector("input").value === id) el.classList.toggle("cached", on); }); }
+async function initModels() {
+  setStatus("Checking…", "busy");
+  const r = await llm.init();
+  if (!r.ok) {
+    if (r.reason === "gpu") {
+      $("gpuWarn").innerHTML = `<div class="warn"><b>This browser can't run the AI.</b><p class="hint">Use Safari on iOS 26 or newer (Settings → General → Software Update). Other iPhone browsers, like Chrome, don't support it.</p></div>`;
+      $("helloSub").textContent = "This browser can't run on-device AI. Open Jarvis in Safari on iOS 26 or newer.";
+      setStatus("Not supported", "");
+    } else { $("models").innerHTML = `<p class="hint">Couldn't load the AI library. Connect to the internet once and reopen Jarvis.</p>`; setStatus("Offline", ""); }
+    $("models").innerHTML = r.reason === "gpu" ? "" : $("models").innerHTML;
+    $("loadBtn").disabled = true;
+    return;
+  }
+  if (!llm.available.some((m) => m.id === S.model)) S.model = (llm.available.find((m) => m.rec) || llm.available[0]).id;
+  const cached = await Promise.all(llm.available.map((m) => llm.cached(m.id)));
+  $("models").innerHTML = llm.available.map((m, i) => `<label class="model${cached[i] ? " cached" : ""}"><input type="radio" name="model" value="${esc(m.id)}" ${m.id === S.model ? "checked" : ""}><b>${esc(m.name)}</b><span class="tag${m.rec ? " rec" : ""}">${esc(m.tag)}</span><small>${esc(m.note)}${m.mb ? ` Needs about ${(m.mb / 1024).toFixed(1)} GB of memory.` : ""}</small></label>`).join("");
+  if (cached[llm.available.findIndex((m) => m.id === S.model)]) loadModel(S.model);
+  else { setStatus("No model yet", ""); $("helloSub").textContent = "Your chats never leave this iPhone. Open settings to download a brain for me."; }
+}
+
+// ---------------- answering ----------------
+async function gatherSources(text) {
+  const out = { text: "", kind: "", list: [], status: "" };
+  const big = llm.ctx >= 4096;
+  if (S.web && (webNext || wantsWeb(text))) {
+    try {
+      const r = await webSearch(text.replace(/^(?:search|google|look up|lookup|web)\s*(?:for)?\s*/i, ""), S.tavily.trim());
+      const res = r.results.slice(0, big ? 4 : 2);
+      if (res.length) {
+        out.kind = "web"; out.list = res.map((x) => ({ title: x.title, url: x.url })); out.status = `Searched ${r.via}`;
+        out.text = res.map((x, i) => `[${i + 1}] ${x.title}\n${x.text.slice(0, big ? 900 : 500)}`).join("\n\n");
+        return out;
+      }
+    } catch (e) { out.status = "Web search failed (" + (e.message || e) + "), answering offline"; }
+  }
+  if (S.useFiles && docs.length) {
+    const hits = searchDocs(docs, text, big ? 4 : 2);
+    if (hits.length) {
+      out.kind = "files";
+      const seen = new Set();
+      out.list = hits.filter((h) => { const k = h.name + h.page; if (seen.has(k)) return false; seen.add(k); return true; }).map((h) => ({ name: h.name, page: h.page }));
+      out.text = hits.map((h) => `From "${h.name}"${h.page ? ` (page ${h.page})` : ""}:\n${h.text.slice(0, big ? 1000 : 600)}`).join("\n\n");
+      out.status = out.status || "Used your files";
+    }
+  }
+  return out;
+}
+
+async function generate(c, text, { voiceMode = false, onText } = {}) {
+  const src = await gatherSources(text);
+  const system = systemPrompt({ sourcesText: src.text, sourceKind: src.kind, voiceMode });
+  const history = c.msgs.filter((m) => m.content).map((m) => ({ role: m.role, content: m.content }));
+  const messages = buildMessages(system, history, llm.ctx, voiceMode ? 320 : 700);
+  const reply = await llm.chat(messages, onText, { maxTokens: voiceMode ? 220 : 640 });
+  return { reply: reply || "…", src };
+}
+
+async function handleTool(it, text) {
+  chat.msgs.push({ role: "user", content: text, ts: Date.now() });
+  if (it.type === "remember") {
+    memories.push({ id: uid(), text: it.text, created: Date.now() }); await db.put("memories", memories.at(-1)); renderMemories();
+    return botSay(`Got it, I'll remember: **${it.text}**`);
+  }
+  if (it.type === "memories") return botSay(memories.length ? "Here's what I remember about you:\n\n" + memories.map((m) => "- " + m.text).join("\n") : "I don't have anything saved yet. Say “remember that …” to teach me.");
+  if (it.type === "note") { notes.unshift({ id: uid(), text: it.text, created: Date.now() }); await db.put("notes", notes[0]); renderNotes(); return botSay(`Saved to your notes: **${it.text}**`); }
+  if (it.type === "notes") return botSay(notes.length ? "Your notes:\n\n" + notes.slice(0, 20).map((n) => "- " + n.text).join("\n") : "You don't have any notes yet. Type “note: …” to add one.");
+  if (it.type === "time") return botSay(`It's **${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}**.`);
+  if (it.type === "date") return botSay(`Today is **${new Date().toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" })}**.`);
+  if (it.type === "calc") return botSay(`${it.expr} = **${it.value.toLocaleString(undefined, { maximumFractionDigits: 10 })}**`);
+  if (it.type === "timer") {
+    const t = addTimer(it.seconds, it.label);
+    return botSay(`Timer set for **${fmtLong(it.seconds)}**. Keep Jarvis open so I can alert you; for anything important, use a reminder instead.`, { card: { kind: "timer", id: t.id, label: fmtLong(it.seconds) } });
+  }
+  if (it.type === "reminder") {
+    const whenTxt = it.when ? it.when.toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" }) : "";
+    return botSay(it.when ? `Here's your reminder for **${whenTxt}**. Tap below to add it to your iPhone Calendar with an alert.` : "When should I remind you? Pick a time below, then add it to your Calendar.", { card: { kind: "reminder", title: it.text, when: it.when ? it.when.toISOString() : null } });
+  }
+}
+
+// ---------------- today ----------------
+function nextReminder() {
+  let best = null;
+  for (const c of chats) for (const m of c.msgs) if (m.card?.kind === "reminder" && m.card.when) {
+    const w = new Date(m.card.when);
+    if (w > new Date() && (!best || w < best.when)) best = { title: m.card.title, when: w };
+  }
+  return best;
+}
+async function openToday() {
+  closeAll();
+  const exams = (await db.getKV("exams", [])) || [];
+  $("todayBody").innerHTML = renderToday({ esc, name: S.user, assistant: S.name.trim() || "Jarvis", stats, cards: study.all(), reminder: nextReminder(), lastExam: exams[0] });
+  $("today").hidden = false;
+  db.setKV("todaySeen", dayKey());
+}
+
+// ---------------- briefing ----------------
+async function briefing({ spoken = false, onText } = {}) {
+  const data = collectBriefing({ chats, notes, memories, study });
+  const prompt = briefingPrompt(data, S.name.trim() || "Jarvis", spoken);
+  const sys = systemPrompt({ voiceMode: spoken });
+  return llm.chat([{ role: "system", content: sys }, { role: "user", content: prompt }], onText, { maxTokens: spoken ? 260 : 400, temperature: 0.6 });
+}
+async function briefingInChat() {
+  if (busy) return;
+  if (!chat) await newChat();
+  chat.msgs.push({ role: "user", content: "Daily briefing", ts: Date.now() });
+  await saveChat(); renderChat();
+  if (!(await ensureModel((s) => setStatus(s, "busy")))) { noteInChat("No brain loaded yet. Open settings and tap “Download &amp; start”."); return; }
+  busy = true; setGen(true);
+  const div = document.createElement("div"); div.className = "msg bot typing"; $("chat").appendChild(div);
+  const c = chat;
+  try {
+    const reply = await briefing({ onText: (t) => { div.innerHTML = md(t) + '<span class="tail"></span>'; $("chat").scrollTop = $("chat").scrollHeight; } });
+    c.msgs.push({ role: "assistant", content: reply || "…", ts: Date.now() });
+    await saveChat(c);
+    if (S.speak) voice.speak(reply);
+  } catch (e) { c.msgs.push({ role: "assistant", content: "_Couldn't make the briefing: " + (e.message || e) + "_", ts: Date.now() }); await saveChat(c); }
+  finally { busy = false; setGen(false); if (chat === c) renderChat(); }
+}
+
+// ---------------- photos ----------------
+async function photo(file) {
+  if (!chat) await newChat();
+  const n = document.createElement("p"); n.className = "note"; n.textContent = "Reading your photo…";
+  $("chat").appendChild(n); $("chat").scrollTop = $("chat").scrollHeight;
+  try {
+    const r = await readPhoto(file, (t) => (n.textContent = t));
+    n.remove();
+    if (!r.text || r.text.length < 3) return noteInChat("I couldn't find any text in that photo. Try a sharper, well-lit photo of printed text.");
+    chat.msgs.push({ role: "user", content: "[Photo]", ts: Date.now() });
+    await botSay(`Here's the text from your photo${r.confidence < 60 ? " (it was hard to read, so some words may be wrong)" : ""}:\n\n${r.text}`, { card: { kind: "ocr", text: r.text } });
+  } catch (e) { n.textContent = "Couldn't read the photo: " + (e.message || e); }
+}
+async function addDocText(name, text) {
+  const chunks = chunk(text);
+  if (!chunks.length) throw new Error("No text");
+  const d = { id: uid(), name, size: text.length, added: Date.now(), chars: text.length, chunks };
+  docs.push(d); await db.put("docs", d); renderDocs(); renderPills();
+  return d;
+}
+
+async function send(text) {
+  text = (text || "").trim();
+  if (!text || busy) return;
+  voice.unlock(); audioUnlock();
+  if (!chat) await newChat();
+  if (/^(?:(?:give me |start )?(?:my |the )?(?:daily |morning )?briefing|brief me)\b/i.test(text)) return briefingInChat();
+  if (/^(?:open )?(?:study|flashcards?|review (?:my )?(?:flash)?cards)$/i.test(text)) return study.open();
+  const it = detect(text);
+  if (it) return handleTool(it, text);
+
+  const sug = suggestMemory(text, memories.map((m) => m.text));
+  chat.msgs.push({ role: "user", content: text, ts: Date.now(), ...(sug ? { suggest: sug } : {}) });
+  await saveChat(); renderChat();
+  const ok = await ensureModel((s) => setStatus(s, "busy"));
+  if (!ok) { noteInChat("No brain loaded yet. Open settings (gear, top right) and tap “Download &amp; start”."); return; }
+
+  busy = true; setGen(true);
+  const div = document.createElement("div");
+  div.className = "msg bot typing";
+  $("chat").appendChild(div); $("chat").scrollTop = $("chat").scrollHeight;
+  const c = chat;
+  try {
+    const { reply, src } = await generate(c, text, {
+      onText: (t) => {
+        div.innerHTML = md(t) + '<span class="tail"></span>';
+        const el = $("chat"); if (el.scrollHeight - el.scrollTop - el.clientHeight < 160) el.scrollTop = el.scrollHeight;
+      },
+    });
+    c.msgs.push({ role: "assistant", content: reply, ts: Date.now(), sources: src.list.length ? src.list : undefined });
+    if (src.status && src.status.startsWith("Web search failed")) c.msgs.at(-1).content += `\n\n_${src.status}._`;
+    await saveChat(c);
+    if (S.speak) voice.speak(reply);
+  } catch (e) {
+    console.error(e);
+    c.msgs.push({ role: "assistant", content: "_Something went wrong: " + (e.message || e) + "_", ts: Date.now() });
+    await saveChat(c);
+  } finally { busy = false; setGen(false); if (chat === c) renderChat(); }
+}
+function setGen(on) {
+  document.body.classList.toggle("thinking", on);
+  $("send").className = "round " + (on ? "stop" : "pri");
+  $("send").setAttribute("aria-label", on ? "Stop" : "Send");
+  $("send").innerHTML = `<svg><use href="#i-${on ? "stop" : "up"}"/></svg>`;
+}
+
+// ---------------- timers ----------------
+const fmt = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = s % 60; return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(ss).padStart(2, "0"); };
+const fmtLong = (s) => { const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = Math.round(s % 60); return [h && h + " hr", m && m + " min", ss && ss + " sec"].filter(Boolean).join(" ") || "0 sec"; };
+function addTimer(seconds, label) {
+  const t = { id: uid(), label, ends: Date.now() + seconds * 1000 };
+  timers.push(t); db.setKV("timers", timers); renderTimers();
+  return t;
+}
+function renderTimers() {
+  $("timers").innerHTML = timers.map((t) => `<span class="tmr" data-tid="${esc(t.id)}">${fmt(t.ends - Date.now())}<button aria-label="Cancel timer" data-cancel="${esc(t.id)}">${X}</button></span>`).join("");
+}
+function tick() {
+  const now = Date.now();
+  for (const t of [...timers]) {
+    if (t.ends <= now) {
+      timers = timers.filter((x) => x !== t); db.setKV("timers", timers);
+      beep(3); notify("Time's up", "Your timer finished.");
+      if (voice.canSpeak) voice.say("Time's up.");
+      document.querySelectorAll(`[data-timer="${t.id}"]`).forEach((el) => (el.textContent = "Done"));
+    }
+  }
+  for (const t of timers) {
+    const left = fmt(t.ends - now);
+    const pill = document.querySelector(`[data-tid="${t.id}"]`); if (pill) pill.firstChild.textContent = left;
+    document.querySelectorAll(`[data-timer="${t.id}"]`).forEach((el) => (el.textContent = left));
+  }
+  if (!timers.length && $("timers").innerHTML) renderTimers();
+}
+let actx = null;
+function audioUnlock() { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === "suspended") actx.resume(); } catch {} }
+function beep(n = 1, freq = 880) {
+  if (!actx) return;
+  for (let i = 0; i < n; i++) {
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.frequency.value = freq; o.connect(g); g.connect(actx.destination);
+    const t0 = actx.currentTime + i * 0.45;
+    g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.4, t0 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.35);
+    o.start(t0); o.stop(t0 + 0.4);
+  }
+}
+
+// ---------------- files ----------------
+async function addFiles(files, fromChat) {
+  for (const f of files) {
+    $("fileBarWrap").hidden = false; $("fileBar").style.width = "0";
+    $("fileMsg").textContent = `Reading ${f.name}…`;
+    if (fromChat) noteInChat(`Reading ${esc(f.name)}…`);
+    try {
+      const text = await extractText(f, (p) => ($("fileBar").style.width = Math.round(p * 100) + "%"));
+      const chunks = chunk(text);
+      if (!text.trim() || !chunks.length) throw new Error("No readable text found (it may be a scanned PDF)");
+      const d = { id: uid(), name: f.name, size: f.size, added: Date.now(), chars: text.length, chunks };
+      docs.push(d); await db.put("docs", d);
+      $("fileMsg").textContent = `Added ${f.name}.`;
+      if (fromChat) { if (!chat) await newChat(); await botSay(`I've read **${f.name}** (${Math.round(text.length / 1000)}k characters). Ask me anything about it.`); }
+    } catch (e) {
+      $("fileMsg").textContent = `Couldn't read ${f.name}: ${e.message || e}`;
+      if (fromChat) noteInChat(`Couldn't read ${esc(f.name)}: ${esc(e.message || e)}`);
+    }
+    $("fileBar").style.width = "100%";
+  }
+  setTimeout(() => ($("fileBarWrap").hidden = true), 800);
+  renderDocs(); renderPills();
+}
+function renderDocs() {
+  $("docList").innerHTML = docs.map((d) => `<li><span>${esc(d.name)}<small>${Math.round(d.chars / 1000)}k characters · ${new Date(d.added).toLocaleDateString()}</small></span><button class="del" data-deldoc="${esc(d.id)}" aria-label="Remove file">${X}</button></li>`).join("") || `<li><span class="hint">No files yet.</span></li>`;
+}
+function renderMemories() {
+  $("memList").innerHTML = memories.map((m) => `<li><span>${esc(m.text)}</span><button class="del" data-delmem="${esc(m.id)}" aria-label="Forget">${X}</button></li>`).join("") || `<li><span class="hint">Nothing remembered yet.</span></li>`;
+}
+function renderNotes() {
+  $("noteList").innerHTML = notes.map((n) => `<li><span>${esc(n.text)}<small>${new Date(n.created).toLocaleString()}</small></span><button class="del" data-delnote="${esc(n.id)}" aria-label="Delete note">${X}</button></li>`).join("") || `<li><span class="hint">No notes yet. Type “note: …” in a chat.</span></li>`;
+}
+function renderPills() {
+  let h = "";
+  if (S.web) h += `<button class="pill" id="webPill" aria-pressed="${webNext}"><svg><use href="#i-globe"/></svg>Web search</button>`;
+  if (docs.length) h += `<button class="pill" id="filePill" aria-pressed="${S.useFiles}"><svg><use href="#i-file"/></svg>My files (${docs.length})</button>`;
+  $("pills").innerHTML = h;
+}
+
+// ---------------- voice call ----------------
+const call = { on: false, paused: false, t0: 0, timer: null, ring: null, chat: null };
+function showCall(incoming, line) {
+  $("call").hidden = false;
+  $("callIncoming").hidden = !incoming; $("callActive").hidden = incoming;
+  $("callType").hidden = true;
+  $("callStatus").textContent = incoming ? "Incoming call…" : "Connecting…";
+  $("callCap").textContent = line || "";
+  $("callTime").textContent = incoming ? "mobile" : "00:00";
+}
+function openIncoming(line, mode = "") {
+  if (call.on) return;
+  call.mode = mode;
+  call.line = line || (mode === "briefing" ? "Good morning! Ready for your briefing?" : "Hey, got a minute? I wanted to check in.");
+  showCall(true, call.line);
+  audioUnlock();
+  clearInterval(call.ring);
+  call.ring = setInterval(() => beep(2, 660), 2200); beep(2, 660);
+}
+async function startCall(opening, mode = "") {
+  clearInterval(call.ring);
+  if (call.on) return;
+  voice.unlock(); audioUnlock();
+  call.on = true; call.paused = false;
+  showCall(false, "");
+  call.t0 = Date.now();
+  call.timer = setInterval(() => ($("callTime").textContent = fmt(Date.now() - call.t0)), 1000);
+  call.chat = { id: uid(), title: "Voice call · " + new Date().toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }), created: Date.now(), updated: Date.now(), msgs: [] };
+  const ready = await ensureModel((s) => ($("callStatus").textContent = s));
+  if (!call.on) return;
+  if (!ready) {
+    $("callStatus").textContent = "No brain downloaded";
+    $("callCap").textContent = "Open Settings → Brain and tap “Download & start” first.";
+    await voice.say("I need my brain downloaded first. Open settings and tap download.");
+    return;
+  }
+  if (mode === "briefing") await briefingCall();
+  else if (opening) await jarvisSays(opening);
+  else await jarvisSays(pick(["Hey! What's up?", "I'm here. What can I do for you?", "Hi, I'm listening."]));
+  if (!voice.canListen) { $("callType").hidden = false; $("callStatus").textContent = "Type to talk"; return; }
+  loop();
+}
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+async function jarvisSays(text) {
+  call.chat.msgs.push({ role: "assistant", content: text, ts: Date.now() });
+  setCallState("speaking"); $("callStatus").textContent = "Speaking"; $("callCap").textContent = text;
+  await voice.say(text);
+}
+async function briefingCall() {
+  setCallState("thinking"); $("callStatus").textContent = "Preparing your briefing…";
+  const sp = new SentenceSpeaker();
+  try {
+    const text = await briefing({ spoken: true, onText: (t) => { if (!call.on) return; $("callCap").textContent = t; setCallState("speaking"); $("callStatus").textContent = "Speaking"; sp.feed(t); } });
+    call.chat.msgs.push({ role: "assistant", content: text, ts: Date.now() });
+    await sp.feed(text, true);
+  } catch { await jarvisSays("Good morning! I couldn't put your briefing together, but I'm here if you need me."); }
+}
+function setCallState(s) { document.body.classList.remove("listening", "thinking", "speaking"); if (s) document.body.classList.add(s); }
+async function loop() {
+  let empties = 0;
+  while (call.on) {
+    if (call.paused) { setCallState(""); $("callStatus").textContent = "Paused"; await new Promise((r) => setTimeout(r, 400)); continue; }
+    setCallState("listening"); $("callStatus").textContent = "Listening…";
+    let heard = "";
+    try { heard = await voice.listen({ onPartial: (t) => ($("callCap").textContent = t) }); }
+    catch (e) {
+      $("callType").hidden = false; $("callStatus").textContent = "Mic unavailable, type instead";
+      $("callCap").textContent = e.message === "not-allowed" ? "Allow microphone and speech recognition for Jarvis in iPhone Settings." : "Voice input isn't available here.";
+      setCallState(""); return;
+    }
+    if (!call.on) break;
+    if (call.paused) continue;
+    if (!heard) { if (++empties >= 4) { await jarvisSays("I'll let you go. Talk soon!"); endCall(); break; } continue; }
+    empties = 0;
+    await callTurn(heard);
+  }
+}
+async function callTurn(heard) {
+  call.chat.msgs.push({ role: "user", content: heard, ts: Date.now() });
+  $("callCap").textContent = heard;
+  if (/^(bye|goodbye|end (the )?call|hang up|that'?s all)\b/i.test(heard)) { await jarvisSays("Bye for now!"); endCall(); return; }
+  setCallState("thinking"); $("callStatus").textContent = "Thinking…";
+  const sp = new SentenceSpeaker();
+  try {
+    const { reply } = await generate(call.chat, heard, {
+      voiceMode: true,
+      onText: (t) => { if (!call.on) return; $("callCap").textContent = t; setCallState("speaking"); $("callStatus").textContent = "Speaking"; sp.feed(t); },
+    });
+    call.chat.msgs.push({ role: "assistant", content: reply, ts: Date.now() });
+    await sp.feed(reply, true);
+  } catch (e) { await voice.say("Sorry, something went wrong."); }
+}
+async function endCall() {
+  clearInterval(call.ring); clearInterval(call.timer);
+  const was = call.on;
+  call.on = false; call.paused = false;
+  voice.stopListening(); voice.stop(); llm.stop(); setCallState("");
+  $("call").hidden = true;
+  if (was && call.chat && call.chat.msgs.some((m) => m.role === "user")) {
+    chats.unshift(call.chat); await db.put("chats", call.chat); renderChatList();
+  }
+}
+
+// ---------------- sheet / drawer ----------------
+function closeAll() { $("sheet").classList.remove("open"); $("drawer").classList.remove("open"); $("scrim").classList.remove("open"); $("toolsMenu").hidden = true; }
+function openSheet(tab = "brain") { closeAll(); showTab(tab); $("sheet").classList.add("open"); $("scrim").classList.add("open"); }
+function showTab(tab) {
+  document.querySelectorAll("#tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === tab)));
+  document.querySelectorAll(".pane").forEach((p) => (p.hidden = p.dataset.pane !== tab));
+}
+function fillVoices() {
+  $("voiceIn").innerHTML = `<option value="">Default</option>` + voice.voices().map((v) => `<option value="${esc(v.voiceURI)}" ${v.voiceURI === S.voice ? "selected" : ""}>${esc(v.name)} (${esc(v.lang)})</option>`).join("");
+}
+function showPush() {
+  if (!pushInfo) { $("callKeys").hidden = true; return; }
+  $("callKeys").hidden = false;
+  $("kPub").textContent = pushInfo.keys.publicKey; $("kPriv").textContent = pushInfo.keys.privateKey; $("kSub").textContent = pushInfo.subscription;
+  $("enableCalls").textContent = "Refresh calls setup";
+}
+function twoTap(btn, label, fn) {
+  if (btn.dataset.sure !== "1") { btn.dataset.sure = "1"; const old = btn.innerHTML; btn.textContent = label; setTimeout(() => { if (btn.isConnected && btn.dataset.sure === "1") { btn.dataset.sure = ""; btn.innerHTML = old; } }, 3000); return; }
+  btn.dataset.sure = ""; fn();
+}
+
+// ---------------- events ----------------
+function bind() {
+  $("send").addEventListener("click", () => {
+    if (busy) { llm.stop(); return; }
+    const v = $("input").value; $("input").value = ""; grow(); send(v);
+  });
+  $("input").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && matchMedia("(hover:hover)").matches) { e.preventDefault(); $("send").click(); } });
+  $("input").addEventListener("input", grow);
+  $("sugs").addEventListener("click", (e) => { const b = e.target.closest(".sug"); if (!b) return; if (b.dataset.fill) { $("input").value = b.dataset.fill; grow(); $("input").focus(); } else send(b.textContent); });
+
+  $("chat").addEventListener("click", async (e) => {
+    const t = e.target;
+    const sg = t.closest("[data-sug]");
+    if (sg) {
+      const m = chat.msgs[+sg.dataset.i];
+      if (sg.dataset.sug === "yes" && m.suggest) { memories.push({ id: uid(), text: m.suggest, created: Date.now() }); await db.put("memories", memories.at(-1)); renderMemories(); }
+      delete m.suggest; await saveChat(); renderChat();
+      return;
+    }
+    const o = t.closest("[data-ocr]");
+    if (o) {
+      const m = chat.msgs[+o.dataset.i], txt = m.card.text;
+      if (o.dataset.ocr === "read") { voice.unlock(); voice.speak(txt); }
+      if (o.dataset.ocr === "explain") send("Explain the text from my photo simply, then list the key points.");
+      if (o.dataset.ocr === "cards") study.open({ text: txt, deck: "Photo notes" });
+      if (o.dataset.ocr === "more") { const box = document.querySelector(`[data-ocrbox="${o.dataset.i}"]`); box.classList.toggle("full"); o.textContent = box.classList.contains("full") ? "Show less" : "Show all"; }
+      if (o.dataset.ocr === "save") { try { await addDocText("Photo " + new Date().toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }), txt); o.textContent = "Saved"; o.disabled = true; } catch { o.textContent = "Couldn't save"; } }
+      return;
+    }
+    const c = t.closest("[data-copy]"), s = t.closest("[data-say]"), r = t.closest("[data-remember]"), ics = t.closest("[data-ics]");
+    if (c) { try { await navigator.clipboard.writeText(chat.msgs[+c.dataset.copy].content); c.textContent = "Copied"; } catch { c.textContent = "Couldn't copy"; } setTimeout(() => (c.textContent = "Copy"), 1500); }
+    if (s) { voice.unlock(); voice.speak(chat.msgs[+s.dataset.say].content); }
+    if (r) {
+      const text = chat.msgs[+r.dataset.remember].content.slice(0, 300);
+      memories.push({ id: uid(), text, created: Date.now() }); await db.put("memories", memories.at(-1)); renderMemories();
+      r.textContent = "Remembered"; r.disabled = true;
+    }
+    if (ics) {
+      e.preventDefault();
+      const card = ics.closest(".card");
+      const title = card.querySelector(".rtitle").value.trim() || "Reminder";
+      const when = new Date(card.querySelector(".rwhen").value);
+      if (isNaN(when)) { card.querySelector(".hint").textContent = "Pick a date and time first."; return; }
+      const m = chat.msgs[+ics.dataset.ics]; m.card.title = title; m.card.when = when.toISOString(); saveChat();
+      const a = document.createElement("a");
+      a.href = icsURL(title, when); a.download = "reminder.ics"; document.body.appendChild(a); a.click(); a.remove();
+      card.querySelector(".hint").textContent = "Opening Calendar… tap Add to save it.";
+    }
+  });
+
+  $("toolsBtn").addEventListener("click", (e) => { e.stopPropagation(); $("toolsMenu").hidden = !$("toolsMenu").hidden; });
+  document.addEventListener("click", (e) => { if (!e.target.closest("#toolsMenu,#toolsBtn")) $("toolsMenu").hidden = true; });
+  $("toolsMenu").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-tool]"); if (!b) return;
+    $("toolsMenu").hidden = true;
+    const fills = { timer: "Set a timer for ", reminder: "Remind me to ", note: "Note: ", quiz: "Quiz me with 3 multiple-choice questions on " };
+    if (b.dataset.tool === "file") { $("fileIn").dataset.chat = "1"; $("fileIn").click(); }
+    else if (b.dataset.tool === "photo") $("photoIn").click();
+    else if (b.dataset.tool === "today") openToday();
+    else if (b.dataset.tool === "exam") exam.open();
+    else if (b.dataset.tool === "calc") calc.open();
+    else if (b.dataset.tool === "write") writing.open();
+    else if (b.dataset.tool === "study") study.open();
+    else if (b.dataset.tool === "briefing") briefingInChat();
+    else if (b.dataset.tool === "call") startCall();
+    else { $("input").value = fills[b.dataset.tool]; grow(); $("input").focus(); }
+  });
+  $("fileIn").addEventListener("change", () => { const f = [...$("fileIn").files]; const fromChat = $("fileIn").dataset.chat === "1"; $("fileIn").dataset.chat = ""; $("fileIn").value = ""; if (f.length) addFiles(f, fromChat); });
+  $("photoIn").addEventListener("change", () => { const f = $("photoIn").files[0]; $("photoIn").value = ""; if (f) photo(f); });
+  $("openStudy").addEventListener("click", () => { closeAll(); study.open(); });
+  $("openToday").addEventListener("click", openToday);
+  $("openExam").addEventListener("click", () => { closeAll(); exam.open(); });
+  $("openCalc").addEventListener("click", () => { closeAll(); calc.open(); });
+  $("openWrite").addEventListener("click", () => { closeAll(); writing.open(); });
+
+  // look & lock
+  $("themeSeg").addEventListener("click", (e) => { const b = e.target.closest("[data-theme]"); if (b) { S.theme = b.dataset.theme; saveS(); applyLook(); } });
+  $("swatches").addEventListener("click", (e) => { const b = e.target.closest("[data-acc]"); if (b) { S.accent = b.dataset.acc; saveS(); applyLook(); } });
+  $("lockIn").addEventListener("change", () => {
+    if ($("lockIn").checked) { $("pinForm").hidden = false; $("pin1").focus(); }
+    else { S.lock = { on: false, after: S.lock.after ?? 60 }; saveS(); showLockOpts(); $("lockMsg").textContent = "App lock is off."; }
+  });
+  $("pinCancel").addEventListener("click", () => { $("pinForm").hidden = true; $("pin1").value = $("pin2").value = ""; showLockOpts(); });
+  $("pinForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const a = $("pin1").value, b = $("pin2").value;
+    if (!/^\d{4,6}$/.test(a)) { $("lockMsg").textContent = "Use 4 to 6 digits."; return; }
+    if (a !== b) { $("lockMsg").textContent = "The two passcodes don't match."; return; }
+    const p = await makePin(a);
+    S.lock = { ...S.lock, on: true, salt: p.salt, hash: p.hash, len: a.length, after: S.lock.after ?? 60 };
+    saveS(); $("pin1").value = $("pin2").value = ""; $("pinForm").hidden = true; showLockOpts();
+    $("lockMsg").textContent = "Passcode saved. Jarvis will ask for it when you come back.";
+  });
+  $("changePin").addEventListener("click", () => { $("pinForm").hidden = false; $("pin1").focus(); });
+  $("bioBtn").addEventListener("click", async () => {
+    if (S.lock.bio) { S.lock = { ...S.lock, bio: null }; saveS(); showLockOpts(); $("lockMsg").textContent = "Face ID unlock turned off."; return; }
+    try { const id = await registerBiometric(S.name || "Jarvis"); S.lock = { ...S.lock, bio: id }; saveS(); showLockOpts(); $("lockMsg").textContent = "Face ID unlock is on."; }
+    catch (err) { $("lockMsg").textContent = "Couldn't set up Face ID here: " + (err.message || err); }
+  });
+  $("lockAfter").addEventListener("change", () => { S.lock = { ...S.lock, after: +$("lockAfter").value }; saveS(); });
+  $("lockNow").addEventListener("click", () => { closeAll(); lockUI.lock(false); });
+  $("stExam").addEventListener("click", () => { $("study").hidden = true; exam.open(); });
+  $("todayClose").addEventListener("click", () => ($("today").hidden = true));
+  $("todayBody").addEventListener("click", (e) => {
+    const g = e.target.closest("[data-goal]");
+    if (g) { stats.goal = Math.max(5, Math.min(200, stats.goal + +g.dataset.goal)); openToday(); return; }
+    const a = e.target.closest("[data-act]"); if (!a) return;
+    const act = a.dataset.act;
+    if (act === "chat") { $("today").hidden = true; return; }
+    if (act === "review") { $("today").hidden = true; study.open(); setTimeout(() => $("stReview").click(), 150); }
+    if (act === "briefing") { $("today").hidden = true; briefingInChat(); }
+    if (act === "exam") { $("today").hidden = true; exam.open(); }
+    if (act === "calc") { $("today").hidden = true; calc.open(); }
+    if (act === "photo") { $("today").hidden = true; $("photoIn").click(); }
+    if (act === "call") { $("today").hidden = true; startCall(); }
+  });
+
+  // backup
+  $("backupBtn").addEventListener("click", async () => {
+    $("backupMsg").textContent = "Preparing backup…";
+    try {
+      const r = await saveBackup(db);
+      $("backupMsg").textContent = r.cancelled ? "Backup cancelled." : `Backup ready: ${r.counts.chats} chats, ${r.counts.cards} flashcards, ${r.counts.docs} files, ${r.counts.notes} notes. ${r.how === "share" ? "Choose “Save to Files” to keep it." : "Check your Downloads/Files."}`;
+    } catch (e) { $("backupMsg").textContent = "Couldn't make the backup: " + (e.message || e); }
+  });
+  $("restoreBtn").addEventListener("click", () => $("restoreIn").click());
+  $("restoreIn").addEventListener("change", async () => {
+    const f = $("restoreIn").files[0]; $("restoreIn").value = "";
+    if (!f) return;
+    try {
+      pendingRestore = await readBackup(f);
+      const c = Object.fromEntries(Object.entries(pendingRestore.stores).map(([k, v]) => [k, v.length]));
+      $("restoreInfo").textContent = `Backup from ${new Date(pendingRestore.exported).toLocaleString()}: ${c.chats || 0} chats, ${c.cards || 0} flashcards, ${c.docs || 0} files, ${c.notes || 0} notes, ${c.memories || 0} memories.`;
+      $("restoreConfirm").hidden = false; $("backupMsg").textContent = "";
+    } catch (e) { $("backupMsg").textContent = e.message || "Couldn't read that file."; }
+  });
+  const doRestore = async (mode) => {
+    if (!pendingRestore) return;
+    $("backupMsg").textContent = "Restoring…";
+    try { await restore(db, pendingRestore, mode); $("backupMsg").textContent = "Restored. Reloading…"; setTimeout(() => location.reload(), 600); }
+    catch (e) { $("backupMsg").textContent = "Restore failed: " + (e.message || e); }
+  };
+  $("restoreReplace").addEventListener("click", () => twoTap($("restoreReplace"), "Tap again: this replaces everything", () => doRestore("replace")));
+  $("restoreMerge").addEventListener("click", () => doRestore("merge"));
+  $("rerunOnboard").addEventListener("click", () => { closeAll(); startOnboarding(); });
+  $("addFile").addEventListener("click", () => { $("fileIn").dataset.chat = ""; $("fileIn").click(); });
+
+  $("pills").addEventListener("click", (e) => {
+    if (e.target.closest("#webPill")) { webNext = !webNext; renderPills(); }
+    if (e.target.closest("#filePill")) { S.useFiles = !S.useFiles; saveS(); renderPills(); }
+  });
+  $("timers").addEventListener("click", (e) => { const b = e.target.closest("[data-cancel]"); if (b) { timers = timers.filter((t) => t.id !== b.dataset.cancel); db.setKV("timers", timers); renderTimers(); } });
+
+  $("openDrawer").addEventListener("click", () => { closeAll(); renderChatList(); $("drawer").classList.add("open"); $("scrim").classList.add("open"); });
+  $("closeDrawer").addEventListener("click", closeAll);
+  $("scrim").addEventListener("click", closeAll);
+  $("newChat").addEventListener("click", async () => { await newChat(); db.setKV("current", chat.id); closeAll(); $("input").focus(); });
+  $("chatSearch").addEventListener("input", renderChatList);
+  $("chatList").addEventListener("click", async (e) => {
+    const o = e.target.closest("[data-open]"), d = e.target.closest("[data-delchat]");
+    if (o) openChat(o.dataset.open);
+    if (d) twoTap(d, "Delete?", async () => {
+      const id = d.dataset.delchat; chats = chats.filter((c) => c.id !== id); await db.del("chats", id);
+      if (chat && chat.id === id) { chat = chats[0] || null; if (!chat) await newChat(); renderChat(); }
+      renderChatList();
+    });
+  });
+
+  $("openSettings").addEventListener("click", () => openSheet("brain"));
+  $("statusChip").addEventListener("click", () => openSheet("brain"));
+  $("closeSettings").addEventListener("click", closeAll);
+  $("tabs").addEventListener("click", (e) => { const b = e.target.closest("[data-tab]"); if (b) showTab(b.dataset.tab); });
+  $("models").addEventListener("change", (e) => { if (e.target.name === "model") { S.model = e.target.value; saveS(); } });
+  $("loadBtn").addEventListener("click", () => loadModel(S.model));
+  $("delBtn").addEventListener("click", () => twoTap($("delBtn"), "Tap again to remove", async () => {
+    try { await llm.remove(S.model); markCached(S.model, false); if (!llm.loadedId) setStatus("No model yet", ""); $("progText").textContent = "Removed from this phone."; $("bar").style.width = "0"; }
+    catch (e) { $("progText").textContent = "Couldn't remove: " + (e.message || e); }
+  }));
+
+  $("nameIn").addEventListener("input", () => { S.name = $("nameIn").value; applyName(); saveS(); });
+  $("langIn").addEventListener("change", () => { S.lang = $("langIn").value; saveS(); applyLang(); });
+  $("aboutIn").addEventListener("input", () => { S.about = $("aboutIn").value; saveS(); });
+  $("memForm").addEventListener("submit", async (e) => { e.preventDefault(); const v = $("memIn").value.trim(); if (!v) return; memories.push({ id: uid(), text: v, created: Date.now() }); await db.put("memories", memories.at(-1)); $("memIn").value = ""; renderMemories(); });
+  $("memList").addEventListener("click", async (e) => { const b = e.target.closest("[data-delmem]"); if (b) { memories = memories.filter((m) => m.id !== b.dataset.delmem); await db.del("memories", b.dataset.delmem); renderMemories(); } });
+  $("noteForm").addEventListener("submit", async (e) => { e.preventDefault(); const v = $("noteIn").value.trim(); if (!v) return; notes.unshift({ id: uid(), text: v, created: Date.now() }); await db.put("notes", notes[0]); $("noteIn").value = ""; renderNotes(); });
+  $("noteList").addEventListener("click", async (e) => { const b = e.target.closest("[data-delnote]"); if (b) twoTap(b, "?", async () => { notes = notes.filter((n) => n.id !== b.dataset.delnote); await db.del("notes", b.dataset.delnote); renderNotes(); }); });
+  $("docList").addEventListener("click", async (e) => { const b = e.target.closest("[data-deldoc]"); if (b) twoTap(b, "?", async () => { docs = docs.filter((d) => d.id !== b.dataset.deldoc); await db.del("docs", b.dataset.deldoc); renderDocs(); renderPills(); }); });
+
+  $("speakIn").addEventListener("change", () => { S.speak = $("speakIn").checked; saveS(); if (S.speak) voice.unlock(); });
+  $("voiceIn").addEventListener("change", () => { S.voice = voice.voiceURI = $("voiceIn").value; saveS(); voice.unlock(); voice.speak("Hello, this is my voice."); });
+  $("rateIn").addEventListener("change", () => { S.rate = voice.rate = parseFloat($("rateIn").value); saveS(); voice.unlock(); voice.speak("This is how fast I talk."); });
+  $("webIn").addEventListener("change", () => { S.web = $("webIn").checked; saveS(); renderPills(); });
+  $("tavilyIn").addEventListener("change", () => { S.tavily = $("tavilyIn").value.trim(); saveS(); });
+
+  $("enableCalls").addEventListener("click", async () => {
+    $("callMsg").textContent = "";
+    if (!isStandalone()) { $("callMsg").textContent = "Open Jarvis from its Home Screen icon first (Share → Add to Home Screen), then tap this again."; return; }
+    try {
+      const r = await enableCalls(pushInfo && pushInfo.keys);
+      pushInfo = r; await db.setKV("push", r); showPush();
+      $("callMsg").textContent = "Notifications are on. Now add the three secrets below to GitHub (steps in the README), then test from the Actions tab.";
+    } catch (e) { $("callMsg").textContent = e.message || String(e); }
+  });
+  $("disableCalls").addEventListener("click", () => twoTap($("disableCalls"), "Tap again to turn off", async () => {
+    try { await disableCalls(); } catch {}
+    pushInfo = null; await db.setKV("push", null); showPush(); $("enableCalls").textContent = "Enable calls on this iPhone";
+    $("callMsg").textContent = "Calls are off on this iPhone.";
+  }));
+  $("testCall").addEventListener("click", () => { closeAll(); openIncoming("This is what a call from me looks like. Answer to talk."); });
+  document.querySelector(".pane[data-pane=voice]").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-copyel]"); if (!b) return;
+    try { await navigator.clipboard.writeText($(b.dataset.copyel).textContent); b.textContent = "Copied"; } catch { b.textContent = "Select & copy"; }
+    setTimeout(() => (b.textContent = "Copy"), 1500);
+  });
+
+  $("answerCall").addEventListener("click", () => startCall(call.line, call.mode));
+  $("declineCall").addEventListener("click", () => { clearInterval(call.ring); $("call").hidden = true; });
+  $("endCall").addEventListener("click", endCall);
+  $("startCall").addEventListener("click", () => startCall());
+  $("muteCall").addEventListener("click", () => {
+    call.paused = !call.paused;
+    $("muteCall").classList.toggle("paused", call.paused);
+    $("muteCall").querySelector("span").textContent = call.paused ? "Resume" : "Pause";
+    if (call.paused) voice.stopListening();
+  });
+  $("callType").addEventListener("submit", async (e) => { e.preventDefault(); const v = $("callTypeIn").value.trim(); if (!v || !call.on) return; $("callTypeIn").value = ""; await callTurn(v); $("callStatus").textContent = "Type to talk"; setCallState(""); });
+
+  // Dictate into the message box.
+  if (voice.canListen) {
+    $("mic").hidden = false;
+    $("micHint").textContent = "Voice input uses Apple's speech recognition, which may send audio to Apple to turn it into text. Spoken replies use voices built into your iPhone and work offline.";
+    $("mic").addEventListener("click", async () => {
+      voice.unlock();
+      if (document.body.classList.contains("dictating")) { voice.stopListening(); return; }
+      const before = $("input").value;
+      document.body.classList.add("dictating");
+      try {
+        const t = await voice.listen({ onPartial: (p) => { $("input").value = (before ? before + " " : "") + p; grow(); } });
+        if (t) { const v = (before ? before + " " : "") + t; $("input").value = ""; grow(); send(v); }
+      } catch { noteInChat("Voice input isn't available. Allow the microphone and speech recognition for Jarvis in iPhone Settings, or use the keyboard's mic."); }
+      document.body.classList.remove("dictating");
+    });
+  } else $("micHint").textContent = "Voice input isn't available in this browser. Use the mic on your iPhone keyboard. Spoken replies still work.";
+
+  navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data?.type === "open") handleURL(e.data.url); });
+}
+function applyLang() {
+  voice.lang = LANG[S.lang] || "en";
+  if (voice.canSpeak) fillVoices();
+  const basic = ["Twi", "Hausa", "Ewe"].includes(S.lang);
+  $("langHint").textContent = basic
+    ? `${S.lang} support is basic: small phone models know little ${S.lang}, so expect mistakes and some English. iPhone has no ${S.lang} voice, so spoken replies use an English voice, and voice input understands English only.`
+    : S.lang === "French" ? "Replies, voice and voice input will use French. Install a French voice in iPhone Settings → Accessibility → Spoken Content → Voices for the best sound." : "";
+}
+function applyLook() {
+  const r = document.documentElement;
+  if (S.theme === "light" || S.theme === "dark") r.dataset.theme = S.theme; else delete r.dataset.theme;
+  r.style.setProperty("--acc", S.accent || "#4c8dff");
+  const dark = S.theme === "dark" || (S.theme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+  document.querySelector('meta[name="theme-color"]').content = dark ? "#0b0d12" : "#f4f5f7";
+  $("themeSeg").querySelectorAll("button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.theme === (S.theme || "auto"))));
+  $("swatches").innerHTML = ACCENTS.map(([c, n]) => `<button data-acc="${c}" style="background:${c}" role="radio" aria-label="${n}" aria-checked="${c === S.accent}"></button>`).join("");
+}
+async function showLockOpts() {
+  $("lockIn").checked = !!S.lock.on;
+  $("lockOpts").hidden = !S.lock.on;
+  $("lockAfter").value = String(S.lock.after ?? 60);
+  const bio = await biometricAvailable();
+  $("bioBtn").hidden = !bio;
+  $("bioBtn").textContent = S.lock.bio ? "Turn off Face ID unlock" : "Also unlock with Face ID";
+}
+async function wipeAll() {
+  try { localStorage.clear(); } catch {}
+  await new Promise((res) => { const r = indexedDB.deleteDatabase("jarvis"); r.onsuccess = r.onerror = r.onblocked = res; });
+  location.reload();
+}
+function startOnboarding() {
+  runOnboarding({
+    esc, S, saveS, llm, isStandalone,
+    loadModel: (id, cb) => loadModel(id, cb),
+    orbSVG: document.querySelector(".empty .orb svg").innerHTML.replace(/\bg1\b/g, "og1").replace(/\bg2\b/g, "og2"),
+    onDone: async () => {
+      await db.setKV("onboarded", true);
+      $("nameIn").value = S.name; $("aboutIn").value = S.about; applyName();
+      if (llm.available.length) markCachedAll();
+      openToday();
+    },
+  });
+}
+async function markCachedAll() { for (const m of llm.available) markCached(m.id, await llm.cached(m.id)); document.querySelectorAll('.model input').forEach((i) => (i.checked = i.value === S.model)); }
+function grow() { const t = $("input"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 140) + "px"; }
+function handleURL(href = location.href) {
+  const u = new URL(href);
+  if (u.searchParams.get("call") === "1") {
+    openIncoming(u.searchParams.get("line") || "", u.searchParams.get("mode") || "");
+    history.replaceState(null, "", u.pathname);
+  }
+}
+
+// ---------------- start ----------------
+async function start() {
+  Object.assign(S, await db.getKV("settings", {}));
+  S.lock = Object.assign({ on: false, after: 60 }, S.lock || {});
+  lockUI = initLock({ getLock: () => S.lock, appName: () => esc(S.name.trim() || "Jarvis"), onWipe: wipeAll });
+  if (S.lock.on) lockUI.lock();
+  // Bring over chats from the first version of Jarvis.
+  try {
+    const old = JSON.parse(localStorage.getItem("jarvis.v1") || "null");
+    if (old) {
+      for (const k of ["name", "about", "speak", "voice", "model"]) if (old[k] !== undefined && !S[k]) S[k] = old[k];
+      if (old.msgs?.length) await db.put("chats", { id: uid(), title: (old.msgs.find((m) => m.role === "user")?.content || "Earlier chat").slice(0, 42), created: Date.now(), updated: Date.now(), msgs: old.msgs });
+      localStorage.removeItem("jarvis.v1"); saveS();
+    }
+  } catch {}
+  [chats, docs, memories, notes] = await Promise.all([db.all("chats"), db.all("docs"), db.all("memories"), db.all("notes")]);
+  memories.sort((a, b) => a.created - b.created); notes.sort((a, b) => b.created - a.created);
+  timers = (await db.getKV("timers", [])) || [];
+  pushInfo = await db.getKV("push", null);
+  chats.sort((a, b) => b.updated - a.updated);
+  const cur = await db.getKV("current", "");
+  chat = chats.find((c) => c.id === cur) || chats[0] || null;
+  if (!chat) await newChat();
+
+  voice.voiceURI = S.voice; voice.rate = S.rate || 1.02; voice.lang = LANG[S.lang] || "en";
+  $("langIn").value = S.lang || "English";
+  $("nameIn").value = S.name; $("aboutIn").value = S.about; $("speakIn").checked = !!S.speak; $("rateIn").value = String(voice.rate);
+  $("webIn").checked = !!S.web; $("tavilyIn").value = S.tavily || "";
+  $("sugs").innerHTML = [["Brief me"], ["Explain a topic simply"], ["Quiz me", "Quiz me with 3 multiple-choice questions on "], ["Remind me…", "Remind me to "], ["Study"]]
+    .map(([l, f]) => `<button class="sug"${f ? ` data-fill="${esc(f)}"` : ""}>${esc(l)}</button>`).join("");
+  document.querySelector(".call .orb svg").innerHTML = document.querySelector(".empty .orb svg").innerHTML.replace(/\bg1\b/g, "cg1").replace(/\bg2\b/g, "cg2");
+  applyName(); renderChat(); renderChatList(); renderDocs(); renderMemories(); renderNotes(); renderPills(); renderTimers(); showPush();
+  if (voice.canSpeak) { fillVoices(); speechSynthesis.addEventListener?.("voiceschanged", fillVoices); }
+  if (!pushSupported()) $("callMsg").textContent = "Notifications need Jarvis opened from the Home Screen icon on iOS 16.4 or newer.";
+  await stats.load();
+  study = initStudy({ db, uid, llm, ensureModel: () => ensureModel((s) => setStatus(s, "busy")), getDocs: () => docs, esc, voice, onQuiz: (t) => send(t), onReview: () => stats.bump("reviews") });
+  await study.load();
+  exam = initExam({ db, esc, getCards: () => study.all(), onFinish: () => { stats.bump("exams"); study.load(); } });
+  calc = initCalc({ esc, onPractice: () => stats.bump("calc") });
+  writing = initWriting({
+    esc, md, llm, ensureModel: () => ensureModel((s) => setStatus(s, "busy")), system: () => systemPrompt(),
+    toChat: async (name, prompt, text) => {
+      await newChat(); chat.title = "Writing: " + name;
+      chat.msgs.push({ role: "user", content: prompt, ts: Date.now() }, { role: "assistant", content: text, ts: Date.now() });
+      await saveChat(); db.setKV("current", chat.id); renderChat();
+    },
+  });
+  bind(); applyLang(); applyLook(); showLockOpts();
+  matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", applyLook);
+  setInterval(tick, 1000);
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {});
+  handleURL();
+  initModels().then(async () => {
+    if (!(await db.getKV("onboarded", false))) startOnboarding();
+    else if ((await db.getKV("todaySeen", "")) !== dayKey() && !new URL(location.href).searchParams.get("call") && $("call").hidden) openToday();
+  });
+}
+start();

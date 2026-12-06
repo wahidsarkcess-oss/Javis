@@ -1,0 +1,56 @@
+# Jarvis random calls.
+# Runs every hour from 07:00 to 20:59 Ghana time (UTC). Each run "rolls the dice"
+# and, if it hits, waits a random number of minutes and sends a push notification
+# to your iPhone. On average you get CALLS_PER_DAY calls a day (default 3).
+#
+# Setup (once): add these repository secrets in Settings → Secrets and variables → Actions:
+#   VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, PUSH_SUBSCRIPTION   (copy them from Jarvis → Settings → Calls)
+# Optional repository variables (same page, "Variables" tab):
+#   CALLS_PER_DAY  e.g. 2   ·   CALL_START_HOUR e.g. 8   ·   CALL_END_HOUR e.g. 21   (24-hour, UTC/Ghana time)
+#   BRIEFING_HOUR  e.g. 6 (morning briefing call at 06:xx; "off" to disable)
+#
+# Test it any time: Actions → "Jarvis random calls" → Run workflow (sends a call right away).
+
+name: Jarvis random calls
+
+on:
+  schedule:
+    - cron: "7 * * * *"
+  workflow_dispatch:
+    inputs:
+      type:
+        description: "Kind of call"
+        type: choice
+        options: [call, briefing]
+        default: call
+      message:
+        description: "What Jarvis should open the call with (optional)"
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  call:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install web-push
+        run: npm install --no-save --no-audit --no-fund web-push@3.6.7
+      - name: Maybe call
+        env:
+          VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          PUSH_SUBSCRIPTION: ${{ secrets.PUSH_SUBSCRIPTION }}
+          CALLS_PER_DAY: ${{ vars.CALLS_PER_DAY }}
+          CALL_START_HOUR: ${{ vars.CALL_START_HOUR }}
+          CALL_END_HOUR: ${{ vars.CALL_END_HOUR }}
+          BRIEFING_HOUR: ${{ vars.BRIEFING_HOUR }}
+          CALL_TYPE: ${{ github.event.inputs.type }}
+          MANUAL: ${{ github.event_name == 'workflow_dispatch' }}
+          MESSAGE: ${{ github.event.inputs.message }}
+        run: node scripts/send-call.mjs
